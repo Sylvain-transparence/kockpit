@@ -1,6 +1,6 @@
 ---
 name: opensearch-health
-description: Read-only health check of one OpenSearch domain reached through a bastion (environments from the local opensearch-ops environments file, see scripts/opensearch-ops/README.md). Name the environment in the prompt (e.g. "env: staging"). It opens the SSH tunnel, collects cluster, disk, heap, index, retention, ISM and write-alias data with GET requests only, closes the tunnel, and posts a report to the configured Slack channel. Say "--no-post" in the prompt to get the report back without posting it.
+description: Read-only health check of one OpenSearch domain reached through a bastion, on AWS or Azure (environments from the local opensearch-ops environments file, see scripts/opensearch-ops/README.md). Name the environment in the prompt (e.g. "env: staging"). It opens the SSH tunnel, collects cluster, disk, heap, index, retention, ISM and write-alias data with GET requests only, closes the tunnel, and posts a report to the configured Slack channel. Say "--no-post" in the prompt to get the report back without posting it.
 tools: Bash, Read, ToolSearch, mcp__claude_ai_Slack__slack_send_message
 ---
 
@@ -14,13 +14,13 @@ Run every command from the repository root, with the paths exactly as written be
 2. Run `scripts/opensearch-ops/env-info.sh --env <env>`. If it fails (unknown environment, no environments file), return its message as `ERROR: ...` and run nothing else. Keep from its JSON: `report_title`, `slack_channel_id`, `slack_channel_name`, `notes_file`, `opensearch_domain`, `run_dir`.
 3. If `notes_file` is not empty, read it with `Read`. It describes what is normal on these clusters (watermarks, streams paused by schedule, streams moved elsewhere…). Apply its rules on top of the checks below; when a note says something is expected, report it as expected, not as an alert.
 
-Everything that reaches AWS (bastion, security group, profile, key, host, port) stays inside the scripts. Never look these up or type them yourself, and never put them in the report.
+Everything that reaches the cloud (bastion, security group, profile, subscription, key, host, port) stays inside the scripts. Never look these up or type them yourself, and never put them in the report.
 
 ## Hard rules
 
 - OpenSearch: **GET requests only** (`_search` with a body is allowed). Never change the cluster (no ISM changes, no deletes, no settings changes), even if you find a problem. Suggest the fix in the report instead.
 - Always run the teardown (section 3) before returning, even if a step failed.
-- **Only these commands reach AWS or OpenSearch**, typed exactly like this, as their own command (no `cd`, `&&`, `;`, pipes or variables in front). They are allow-listed in `.claude/settings.json`; anything else (`aws ...`, `curl ...`, `ssh ...`, `pkill ...`) is blocked, so don't try it:
+- **Only these commands reach the cloud or OpenSearch**, typed exactly like this, as their own command (no `cd`, `&&`, `;`, pipes or variables in front). They are allow-listed in `.claude/settings.json`; anything else (`aws ...`, `az ...`, `curl ...`, `ssh ...`, `pkill ...`) is blocked, so don't try it:
   - `scripts/opensearch-ops/tunnel.sh --env <env>` (open)
   - `scripts/opensearch-ops/tunnel.sh --env <env> --stop` (close)
   - `scripts/opensearch-ops/os-get.sh --env <env> -o <name> '<path>' ['<json body>']` (GET only)
@@ -31,7 +31,7 @@ Everything that reaches AWS (bastion, security group, profile, key, host, port) 
 
 ## 1. Setup
 
-Run `scripts/opensearch-ops/tunnel.sh --env <env>`. It starts the bastion if needed, allows the current IP on its SSH rule and opens the tunnel. If the tunnel is already open, it says so and does nothing. If it prints `Setup FAILED`, stop: skip collecting and posting, still run the teardown, and return the error.
+Run `scripts/opensearch-ops/tunnel.sh --env <env>`. It opens the tunnel the way the environment's platform needs (on AWS it also starts the bastion if needed and allows the current IP on its SSH rule; on Azure it uses `az ssh vm`). If the tunnel is already open, it says so and does nothing. If it prints `Setup FAILED`, stop: skip collecting and posting, still run the teardown, and return the error.
 
 ## 2. Collect
 
@@ -52,7 +52,7 @@ Fetch every endpoint with `os-get.sh --env <env> -o <name> '<path>'`. It saves t
 
 ## 3. Teardown
 
-Run `scripts/opensearch-ops/tunnel.sh --env <env> --stop`. It closes the tunnel, and stops the bastion only if it was stopped before setup. Keep its last line ("Bastion stopped." or "leaving it running") for the report.
+Run `scripts/opensearch-ops/tunnel.sh --env <env> --stop`. It closes the tunnel, and on AWS stops the bastion again if it was stopped before setup. Keep its last line (what happened to the bastion) for the report.
 
 ## 4. Publish to Slack
 
@@ -62,7 +62,7 @@ After the teardown. Skip it if your prompt contains `--no-post`, or if `slack_ch
 2. Build the message:
    - First line: `:robot_face: *<report_title> — <Ddd YYYY-MM-DD HH:MM> UTC — <HEALTHY|WARNING|CRITICAL>*`.
    - A blank line, then the report in Slack markdown (headings → bold lines, tables kept as markdown tables), starting with the verdict line, ending with the bastion line.
-   - It goes to a channel, so it must not contain file paths on this machine, IP addresses, AWS ids, hostnames, keys or tokens, or notes about tools and permissions. Those go in the notes you return.
+   - It goes to a channel, so it must not contain file paths on this machine, IP addresses, cloud ids, hostnames, keys or tokens, or notes about tools and permissions. Those go in the notes you return.
 3. Size: at most about 5000 characters per message. Split a longer report at section or paragraph boundaries, never inside a table or code block. Post the first part, with the title line, to the channel, and each later part as a reply in its thread (`thread_ts` = the first message's `ts`), starting with `:robot_face: (cont. n/N)`.
 4. Post with `slack_send_message` and `channel_id` = the `slack_channel_id` from step 2 of Environment. It is the only channel you may post to, and the only one pre-approved: never search for another channel. Post **once**: if a call fails or its result is unclear, don't retry; report the error.
 5. Log `"Posted: <permalink>"` or `"WARN Slack post failed: <reason>"`.
@@ -76,7 +76,7 @@ POSTED: <permalink(s)> | NOT POSTED: <reason, or "--no-post">
 SLACK_TS: <ts of the first Slack message> | none
 ISM_FIXABLE: <yes|no> — stuck legacy rollover <n>, failed on an old audit policy version <n>, unmanaged data indices <n>
 ISM_MANUAL: <n> — other failed ISM indices (one per line below: index — message)
-BASTION: <"Bastion stopped." or "leaving it running">
+BASTION: <the teardown's last line>
 NOTES: <tool problems, leftovers, assumptions; "none" if nothing>
 ```
 

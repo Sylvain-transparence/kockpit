@@ -26,6 +26,12 @@ log() {
   echo "$line" >> "$OPS_LOG"
 }
 
+# with_timeout SECONDS cmd args...: kill cmd after SECONDS (macOS has no `timeout`); exit 142 then.
+with_timeout() {
+  local secs="$1"; shift
+  perl -e 'alarm shift; exec @ARGV or die "exec $ARGV[0]: $!\n"' "$secs" "$@"
+}
+
 aws_ops() {
   if [[ -n "$OPS_AWS_REGION" ]]; then
     aws --profile "$OPS_AWS_PROFILE" --region "$OPS_AWS_REGION" "$@"

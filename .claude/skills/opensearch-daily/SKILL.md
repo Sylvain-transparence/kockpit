@@ -39,7 +39,7 @@ report:
 <one short paragraph: plan id; applied (N indices fixed, M failed) or not applied (declined / plan changed / error); GB that ISM deletes at its next run; manual items left, one line each: index — suggested fix>
 ```
 
-No local paths, IPs, hostnames or AWS ids in it. If section 2 was skipped because nobody could approve, post the same way: `Fixable ISM issues found (<counts>): not applied, waiting for /opensearch-fix <env>.`
+No local paths, IPs, hostnames or cloud ids in it. If section 2 was skipped because nobody could approve, post the same way: `Fixable ISM issues found (<counts>): not applied, waiting for /opensearch-fix <env>.`
 
 ## 4. Summary for the user
 

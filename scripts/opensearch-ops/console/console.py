@@ -192,10 +192,17 @@ def run_job(job):
                     rc = run_step(job, [fix, "plan", "--env", env])
         elif job.kind == "bastion":
             c = CONFIG[env]
-            region = ["--region", c["aws_region"]] if c["aws_region"] else []
-            rc = run_step(job, ["aws", "ec2", "describe-instances", "--instance-ids", c["bastion_instance_id"],
-                                "--profile", c["aws_profile"], *region, "--output", "text", "--query",
-                                "Reservations[0].Instances[0].[InstanceId,State.Name,PublicIpAddress,LaunchTime]"])
+            if c["platform"] == "azure-ssh-vm":
+                sub = ["--subscription", c["azure_subscription"]] if c["azure_subscription"] else []
+                rc = run_step(job, ["perl", "-e", "alarm shift; exec @ARGV", "60",
+                                    "az", "vm", "get-instance-view", "-g", c["resource_group"], "-n", c["bastion_vm"],
+                                    *sub, "-o", "tsv", "--query",
+                                    "[name, instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus | [0]]"])
+            else:
+                region = ["--region", c["aws_region"]] if c["aws_region"] else []
+                rc = run_step(job, ["aws", "ec2", "describe-instances", "--instance-ids", c["bastion_instance_id"],
+                                    "--profile", c["aws_profile"], *region, "--output", "text", "--query",
+                                    "Reservations[0].Instances[0].[InstanceId,State.Name,PublicIpAddress,LaunchTime]"])
     except Exception as e:  # keep the server alive whatever happens in a job
         job.write(f"✗ FAILED {type(e).__name__}: {e}")
         rc = 1
@@ -343,7 +350,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/state":
             envs = {e: {"tunnel": tunnel_open(e), "port": CONFIG[e]["local_port"],
                         "domain": CONFIG[e]["opensearch_domain"],
-                        "ssh_rule": bool(CONFIG[e]["ssh_rule_id"] and CONFIG[e]["security_group_id"]),
+                        "platform": CONFIG[e]["platform"], "setup_problem": CONFIG[e]["setup_problem"],
                         "fixes": e in FIX_ENVS} for e in ENVS}
             cur = CURRENT["job"]
             self._json({"envs": envs, "job": cur.meta() if cur else None, "history": history(),

@@ -40,7 +40,7 @@ if [[ "$ACTION" == "apply" ]]; then
   [[ "$APPROVED_ID" =~ ^[0-9a-f]{12}$ ]] || { echo "apply needs the 12-character plan id printed by 'plan'." >&2; exit 2; }
 fi
 
-HOST="https://localhost:${OPS_LOCAL_PORT}"
+HOST="${OPS_OPENSEARCH_SCHEME}://localhost:${OPS_LOCAL_PORT}"
 OUT="$OPS_RUN_DIR/ism-fix"
 mkdir -p "$OUT"
 

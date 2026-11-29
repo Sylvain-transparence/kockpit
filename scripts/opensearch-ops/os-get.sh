@@ -50,7 +50,7 @@ if [[ $# -eq 2 ]]; then
 fi
 
 rc=0
-META=$(curl "${ARGS[@]}" "https://localhost:${OPS_LOCAL_PORT}/${REQ_PATH}") || rc=$?
+META=$(curl "${ARGS[@]}" "${OPS_OPENSEARCH_SCHEME}://localhost:${OPS_LOCAL_PORT}/${REQ_PATH}") || rc=$?
 
 if [[ $rc -ne 0 ]]; then
   log "GET $REQ_PATH -> FAILED (curl exit $rc; is the $OPS_NAME tunnel open on localhost:$OPS_LOCAL_PORT?)" >&2

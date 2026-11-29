@@ -279,7 +279,7 @@ async function refreshState() {
     c.querySelector("b").textContent = e; chips.appendChild(c);
   }
   const s = state.envs[env];
-  $("#tunnelNote").textContent = `${s.domain} · local port ${s.port} · tunnel ${s.tunnel ? "open" : "closed"}` + (s.ssh_rule ? "" : " · no SSH rule configured yet: setup will fail");
+  $("#tunnelNote").textContent = `${s.domain} · ${s.platform} · local port ${s.port} · tunnel ${s.tunnel ? "open" : "closed"}` + (s.setup_problem ? ` · ✗ not ready: ${s.setup_problem}` : "");
   const job = state.job, busy = !!job;
   $("#jobCard").hidden = !busy;
   if (busy) $("#jobLine").textContent = `${LABEL[job.kind] || job.kind} on ${job.env} · ${ICON[job.status] || job.status} · ${fmtDur(job)}`;

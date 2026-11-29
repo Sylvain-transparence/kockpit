@@ -14,7 +14,7 @@ Take it from your prompt (`env: <name>`). If there is none, or more than one, re
 
 ## Rules
 
-- Only these commands, typed exactly like this, as their own command (no `cd`, `&&`, `;`, pipes or variables in front). Anything else that reaches OpenSearch or AWS is blocked, so don't try it. In particular, **never run `ism-fix.sh apply`, the `fix_*.py` scripts, or `tunnel.sh` yourself.**
+- Only these commands, typed exactly like this, as their own command (no `cd`, `&&`, `;`, pipes or variables in front). Anything else that reaches OpenSearch or the cloud is blocked, so don't try it. In particular, **never run `ism-fix.sh apply`, the `fix_*.py` scripts, or `tunnel.sh` yourself.**
   - `scripts/opensearch-ops/ism-fix.sh plan --env <env>` (dry run)
   - `scripts/opensearch-ops/os-get.sh --env <env> -o <name> '<path>'` (GET only, to look closer at one index if a plan line needs it)
   - `scripts/opensearch-ops/log.sh --env <env> "<step>"` (progress line)

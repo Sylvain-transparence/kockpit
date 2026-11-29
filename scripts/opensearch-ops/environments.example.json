@@ -28,6 +28,21 @@
       "opensearch_host": "vpc-my-domain-staging-zyxwvutsrqponmlkjihgfedcba.eu-west-1.es.amazonaws.com",
       "local_port": 9211,
       "fixes": true
+    },
+    "azure-prod": {
+      "platform": "azure-ssh-vm",
+      "azure_subscription": "00000000-0000-0000-0000-000000000000",
+      "resource_group": "my-rg-prod",
+      "bastion_vm": "my-bastion-prod",
+      "opensearch_host": "opensearch-0-prod",
+      "opensearch_port": 9200,
+      "opensearch_scheme": "http",
+      "local_port": 9220,
+      "report_title": "Azure OpenSearch health",
+      "slack_channel_id": "C0987654321",
+      "slack_channel_name": "#azure-opensearch-reports",
+      "notes_file": "~/.config/kockpit-ops/notes-azure.md",
+      "fixes": false
     }
   }
 }
