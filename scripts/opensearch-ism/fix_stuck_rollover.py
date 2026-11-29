@@ -111,6 +111,7 @@ def main():
     p.add_argument("--insecure", action="store_true", help="Skip TLS verification (tunnel)")
     p.add_argument("--index-pattern", default="*", help="Only consider indices matching this glob")
     p.add_argument("--policy-prefix", default="audit_delete_only_ttl")
+    p.add_argument("--plan-json", help="Write the plan (index, target policy) to this file as JSON")
     p.add_argument("--apply", action="store_true", help="Make the changes (default: dry run)")
     p.add_argument("--yes", action="store_true", help="With --apply, don't ask for confirmation")
     args = p.parse_args()
@@ -164,6 +165,12 @@ def main():
         plan.append({"index": index, "policy": policy_id, "ttl": ttl,
                      "size": int(cat[index].get("pri.store.size") or 0),
                      "delete_at": delete_at, "overdue": delete_at <= now_ms})
+
+    if args.plan_json:
+        with open(args.plan_json, "w") as f:
+            json.dump(sorted(({"index": x["index"], "case": "stuck-rollover",
+                               "policy": f"{args.policy_prefix}{x['ttl']}"} for x in plan),
+                             key=lambda d: d["index"]), f, indent=1)
 
     for index, reason in skipped:
         print(f"⚠️  skip {index}: {reason}")

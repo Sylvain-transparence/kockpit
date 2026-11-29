@@ -67,7 +67,15 @@ kockpit-backends/kockpit-backend-application/src/main/resources/application-mic.
 /workdir/
 
 ### Claude Code local ###
-/.claude/
+# Only the shared agents, skills and settings are committed; everything else in .claude stays local.
+/.claude/*
+!/.claude/settings.json
+!/.claude/agents/
+!/.claude/skills/
+
+### Python ###
+__pycache__/
+*.pyc
 
 ### OpenSearch runtime data ###
 /docker/opensearch/data/

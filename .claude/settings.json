@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(scripts/opensearch-ops/env-info.sh *)",
+      "Bash(scripts/opensearch-ops/tunnel.sh --env *)",
+      "Bash(scripts/opensearch-ops/os-get.sh --env *)",
+      "Bash(scripts/opensearch-ops/log.sh --env *)",
+      "Bash(scripts/opensearch-ops/ism-fix.sh plan --env *)",
+      "Read(~/.local/state/kockpit-ops/**)",
+      "Read(~/.config/kockpit-ops/**)"
+    ],
+    "ask": [
+      "Bash(scripts/opensearch-ops/ism-fix.sh apply *)",
+      "Bash(*ism-fix.sh apply*)",
+      "Bash(*fix_stuck_rollover.py*--apply*)",
+      "Bash(*fix_policy_drift.py*--apply*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__claude_ai_Slack__slack_send_message",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/opensearch-ops/slack_hook.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

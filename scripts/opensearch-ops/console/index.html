@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSearch Ops Console</title>
+<style>
+/* Same look as kockpit-console (Tailwind default palette), written as plain CSS so the page
+   needs no build and no network. */
+:root {
+  --slate-900: #0f172a; --slate-800: #1e293b; --slate-700: #334155; --slate-600: #475569;
+  --slate-400: #94a3b8; --slate-300: #cbd5e1;
+  --gray-50: #f9fafb; --gray-100: #f3f4f6; --gray-200: #e5e7eb; --gray-300: #d1d5db;
+  --gray-400: #9ca3af; --gray-500: #6b7280; --gray-600: #4b5563; --gray-700: #374151;
+  --gray-800: #1f2937; --gray-900: #111827;
+  --blue-50: #eff6ff; --blue-100: #dbeafe; --blue-200: #bfdbfe; --blue-400: #60a5fa;
+  --blue-500: #3b82f6; --blue-600: #2563eb; --blue-700: #1d4ed8; --blue-800: #1e40af;
+  --green-50: #f0fdf4; --green-100: #dcfce7; --green-200: #bbf7d0; --green-600: #16a34a; --green-700: #15803d; --green-800: #166534;
+  --yellow-50: #fefce8; --yellow-100: #fef9c3; --yellow-200: #fef08a; --yellow-700: #a16207; --yellow-800: #854d0e;
+  --red-50: #fef2f2; --red-100: #fee2e2; --red-200: #fecaca; --red-600: #dc2626; --red-700: #b91c1c; --red-800: #991b1b;
+  --shadow: 0 1px 3px 0 rgb(0 0 0 / .1), 0 1px 2px -1px rgb(0 0 0 / .1);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / .05);
+  --shadow-2xl: 0 25px 50px -12px rgb(0 0 0 / .25);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--gray-50); color: var(--gray-900); font: 14px/1.5 var(--sans); }
+button, input, select { font: inherit; }
+svg.i { width: 20px; height: 20px; flex: none; }
+svg.i-sm { width: 16px; height: 16px; flex: none; }
+
+/* ---- sidebar (kockpit-console Sidebar.jsx) */
+.sidebar { position: fixed; inset: 0 auto 0 0; width: 256px; z-index: 40; display: flex; flex-direction: column;
+  background: linear-gradient(to bottom, var(--slate-900), var(--slate-800), var(--slate-700)); color: #fff;
+  border-radius: 0 16px 16px 0; box-shadow: var(--shadow-2xl); }
+.brand { display: flex; align-items: center; gap: 12px; padding: 16px; border-bottom: 1px solid var(--slate-700); }
+.logo { height: 44px; width: 44px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(to bottom right, var(--blue-600), var(--blue-400)); border: 2px solid var(--blue-500);
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / .2); }
+.brand-title { font-size: 16px; font-weight: 600; }
+.brand-sub { font-size: 12px; color: var(--slate-400); }
+.side-section { padding: 16px 16px 8px; }
+.side-label { display: block; font-size: 12px; color: var(--slate-400); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .05em; }
+.side-select { width: 100%; min-height: 44px; border-radius: 8px; border: 1px solid var(--gray-300); background: #fff; color: var(--gray-900);
+  padding: 8px 12px; box-shadow: var(--shadow); }
+.side-select:focus { outline: none; border-color: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-200); }
+nav.side-nav { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.nav-item { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  border: 0; border-left: 4px solid transparent; background: transparent; color: var(--slate-300); font-size: 14px; font-weight: 500;
+  text-align: left; transition: all .2s; }
+.nav-item:hover { background: var(--slate-700); color: #fff; }
+.nav-item[aria-current="page"] { background: rgb(37 99 235 / .2); color: var(--blue-400); border-left-color: var(--blue-500); box-shadow: var(--shadow); }
+.nav-item:focus-visible { outline: 2px solid var(--blue-400); outline-offset: 2px; }
+.side-footer { border-top: 1px solid var(--slate-700); background: rgb(30 41 59 / .7); padding: 12px 16px; font-size: 12px; color: var(--slate-400); border-radius: 0 0 16px 0; }
+
+/* ---- main */
+main { margin-left: 256px; padding: 24px; min-width: 0; }
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+h1 { font-size: 30px; line-height: 1.2; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 8px; }
+.subtitle { color: var(--gray-500); margin: 4px 0 0; }
+.env-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 500; border: 1px solid var(--blue-200); background: var(--blue-50); color: var(--blue-800); }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+.stat { border-radius: 8px; box-shadow: var(--shadow); padding: 16px; border: 1px solid var(--gray-200); background: #fff;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.stat .label { font-size: 14px; color: var(--gray-600); }
+.stat .value { font-size: 22px; font-weight: 600; color: var(--gray-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat .detail { font-size: 12px; color: var(--gray-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat svg { width: 32px; height: 32px; flex: none; color: var(--gray-400); }
+.stat.ok { background: var(--green-50); border-color: var(--green-200); } .stat.ok .value, .stat.ok svg { color: var(--green-700); }
+.stat.warn { background: var(--yellow-50); border-color: var(--yellow-200); } .stat.warn .value, .stat.warn svg { color: var(--yellow-700); }
+.stat.err { background: var(--red-50); border-color: var(--red-200); } .stat.err .value, .stat.err svg { color: var(--red-700); }
+.stat.info { background: var(--blue-50); border-color: var(--blue-200); } .stat.info .value, .stat.info svg { color: var(--blue-700); }
+
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+.card { background: #fff; border-radius: 8px; box-shadow: var(--shadow); border: 1px solid var(--gray-200); padding: 16px; min-width: 0; }
+.card h2 { font-size: 14px; font-weight: 500; color: var(--gray-700); margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.note { font-size: 12px; color: var(--gray-500); margin: 10px 0 0; }
+.note b { color: var(--gray-700); }
+label.check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--gray-700); margin: 6px 0; cursor: pointer; }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--blue-600); }
+input[type=text] { width: 100%; min-height: 40px; border-radius: 8px; border: 1px solid var(--gray-300); background: #fff; color: var(--gray-900);
+  padding: 8px 12px; font-family: var(--mono); font-size: 13px; box-shadow: var(--shadow-sm); margin-top: 8px; }
+input[type=text]:focus { outline: none; border-color: var(--blue-500); box-shadow: 0 0 0 3px var(--blue-200); }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--gray-300);
+  background: #fff; color: var(--gray-700); font-size: 14px; font-weight: 500; cursor: pointer; box-shadow: var(--shadow-sm); transition: background-color .15s; }
+.btn:hover { background: var(--gray-50); }
+.btn.primary { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.btn.primary:hover { background: var(--blue-700); } .btn.primary:active { background: var(--blue-800); }
+.btn.danger { background: var(--red-600); border-color: var(--red-600); color: #fff; }
+.btn.danger:hover { background: var(--red-700); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn:focus-visible { outline: 2px solid var(--blue-500); outline-offset: 2px; }
+.btn.block { width: 100%; margin-top: 10px; }
+.row { display: flex; gap: 8px; } .row .btn { flex: 1; }
+
+/* ---- panes */
+.pane { display: none; } .pane.active { display: block; }
+.pane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.pane-head h2 { margin: 0; flex: 1 1 auto; }
+.pane-head input[type=text] { width: 240px; margin: 0; min-height: 36px; }
+.log { height: 520px; max-height: 65vh; overflow: auto; background: var(--gray-50); border: 1px solid var(--gray-200); border-radius: 8px;
+  padding: 12px; font: 12px/1.6 var(--mono); color: var(--gray-800); white-space: pre-wrap; word-break: break-word; }
+.log div { padding-left: 8px; border-left: 3px solid transparent; }
+.log .err { color: var(--red-700); border-left-color: var(--red-600); background: var(--red-50); font-weight: 600; }
+.log .warn { color: var(--yellow-800); border-left-color: var(--yellow-700); background: var(--yellow-50); }
+.log .ok { color: var(--green-700); }
+.log .step { color: var(--gray-900); font-weight: 700; margin-top: 6px; }
+.log .dim { color: var(--gray-400); }
+.log .sub { padding-left: 24px; }
+.empty { color: var(--gray-500); text-align: center; padding: 48px 0; }
+
+table { min-width: 100%; border-collapse: collapse; }
+thead { background: var(--gray-50); }
+th { padding: 12px 24px; text-align: left; font-size: 12px; font-weight: 500; color: var(--gray-500); text-transform: uppercase; letter-spacing: .05em; }
+td { padding: 14px 24px; white-space: nowrap; font-size: 14px; color: var(--gray-900); border-top: 1px solid var(--gray-200); }
+tbody tr { cursor: pointer; } tbody tr:hover { background: var(--gray-50); }
+.table-card { padding: 0; overflow: hidden; } .table-wrap { overflow-x: auto; }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.badge.ok { background: var(--green-100); color: var(--green-800); }
+.badge.failed, .badge.interrupted { background: var(--red-100); color: var(--red-800); }
+.badge.running, .badge.stopping { background: var(--blue-100); color: var(--blue-800); }
+.badge.stopped { background: var(--yellow-100); color: var(--yellow-800); }
+.muted { color: var(--gray-500); }
+code { font-family: var(--mono); font-size: 12px; background: var(--gray-100); padding: 1px 4px; border-radius: 4px; }
+
+#toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; padding: 12px 16px; border-radius: 8px; background: var(--red-50);
+  border: 1px solid var(--red-200); color: var(--red-800); box-shadow: var(--shadow-2xl); display: none; z-index: 50; }
+
+@media (max-width: 1100px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cards { grid-template-columns: 1fr; } }
+@media (max-width: 800px) {
+  .sidebar { position: static; width: auto; border-radius: 0 0 16px 16px; }
+  nav.side-nav { flex-direction: row; flex-wrap: wrap; }
+  .nav-item { flex: 1 1 40%; }
+  .side-footer { display: none; }
+  main { margin-left: 0; padding: 16px; }
+  .stats { grid-template-columns: 1fr; }
+  .pane-head input[type=text] { width: 100%; }
+}
+</style>
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><path d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 5.625c0 2.278-3.694 4.125-8.25 4.125S3.75 14.278 3.75 12"/></svg>
+    </div>
+    <div><div class="brand-title">OpenSearch ops</div><div class="brand-sub">console</div></div>
+  </div>
+  <div class="side-section">
+    <label class="side-label" for="envSelect">Environment</label>
+    <select id="envSelect" class="side-select"></select>
+  </div>
+  <nav class="side-nav" aria-label="Views">
+    <button class="nav-item" data-pane="logPane" aria-current="page">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>
+      Live log</button>
+    <button class="nav-item" data-pane="runPane">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m6.75 7.5 3 2.25-3 2.25m4.5 0h3m-9 8.25h13.5A2.25 2.25 0 0 0 21 18V6a2.25 2.25 0 0 0-2.25-2.25H5.25A2.25 2.25 0 0 0 3 6v12a2.25 2.25 0 0 0 2.25 2.25Z"/></svg>
+      Run output</button>
+    <button class="nav-item" data-pane="planPane">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M11.42 15.17 17.25 21A2.652 2.652 0 0 0 21 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 1 1-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 0 0 4.486-6.336l-3.276 3.277a3.004 3.004 0 0 1-2.25-2.25l3.276-3.276a4.5 4.5 0 0 0-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085"/></svg>
+      Fix plan</button>
+    <button class="nav-item" data-pane="histPane">
+      <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
+      History</button>
+  </nav>
+  <div class="side-footer">Local only (127.0.0.1) · one job at a time</div>
+</aside>
+
+<main>
+  <div class="page-head">
+    <div>
+      <h1><span id="pageTitle">OpenSearch ops</span> <span class="env-badge" id="envBadge"></span></h1>
+      <p class="subtitle" id="pageSub"></p>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat" id="statTunnel"><div><div class="label">Tunnel</div><div class="value">–</div><div class="detail"></div></div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg></div>
+    <div class="stat" id="statPlatform"><div><div class="label">Bastion</div><div class="value">–</div><div class="detail"></div></div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5.25 14.25h13.5m-13.5 0a3 3 0 0 1-3-3m3 3a3 3 0 1 0 0 6h13.5a3 3 0 1 0 0-6m-16.5-3a3 3 0 0 1 3-3h13.5a3 3 0 0 1 3 3m-19.5 0a4.5 4.5 0 0 1 .9-2.7L5.737 5.1a3.375 3.375 0 0 1 2.7-1.35h7.126c1.062 0 2.062.5 2.7 1.35l2.587 3.45a4.5 4.5 0 0 1 .9 2.7m0 0a3 3 0 0 1-3 3m0 3h.008v.008h-.008v-.008Zm0-6h.008v.008h-.008v-.008Zm-3 6h.008v.008h-.008v-.008Zm0-6h.008v.008h-.008v-.008Z"/></svg></div>
+    <div class="stat" id="statFixes"><div><div class="label">ISM fixes</div><div class="value">–</div><div class="detail"></div></div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 12.75 11.25 15 15 9.75m-3-7.036A11.959 11.959 0 0 1 3.598 6 11.99 11.99 0 0 0 3 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285Z"/></svg></div>
+    <div class="stat" id="statJob"><div style="min-width:0"><div class="label">Job</div><div class="value">–</div><div class="detail"></div></div>
+      <button class="btn danger" id="stopBtn" hidden>■ Stop</button></div>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <h2>Daily routine</h2>
+      <label class="check"><input type="checkbox" id="noPost"> Don't post to Slack</label>
+      <label class="check"><input type="checkbox" id="noFix"> Report only (no fix flow)</label>
+      <button class="btn primary block act" data-kind="daily">▶ Run daily check</button>
+      <p class="note">Runs <code>claude -p "/opensearch-daily …"</code>. Nobody can approve inside it, so fixes are only reported there: plan and apply them with ISM fixes.</p>
+    </div>
+    <div class="card">
+      <h2>ISM fixes</h2>
+      <button class="btn block act" data-kind="plan" style="margin-top:0">🔍 Plan fixes (dry run)</button>
+      <input type="text" id="planId" placeholder="plan id (filled in by Plan)" maxlength="12" autocomplete="off">
+      <input type="text" id="confirm" placeholder="type the environment name to confirm" autocomplete="off">
+      <button class="btn danger block act" data-kind="apply">⚠ Apply plan</button>
+      <p class="note" id="fixNote"></p>
+    </div>
+    <div class="card">
+      <h2>Tunnel &amp; bastion</h2>
+      <div class="row">
+        <button class="btn act" data-kind="tunnel-open">⇄ Open</button>
+        <button class="btn act" data-kind="tunnel-close">✕ Close</button>
+      </div>
+      <button class="btn block act" data-kind="bastion">ⓘ Bastion state</button>
+      <p class="note" id="tunnelNote"></p>
+    </div>
+  </div>
+
+  <section class="card pane active" id="logPane">
+    <div class="pane-head">
+      <h2>Live log · <span class="envName"></span></h2>
+      <input type="text" id="logFilter" placeholder="filter text…" aria-label="Filter the log">
+      <label class="check"><input type="checkbox" id="logProblems"> problems only</label>
+      <label class="check"><input type="checkbox" id="logFollow" checked> follow</label>
+      <button class="btn" id="logClear">Clear view</button>
+      <span class="muted" id="logStatus"></span>
+    </div>
+    <div class="log" id="log" aria-live="off"></div>
+  </section>
+
+  <section class="card pane" id="runPane">
+    <div class="pane-head">
+      <h2 id="runTitle">Run output</h2>
+      <label class="check"><input type="checkbox" id="runFollow" checked> follow</label>
+    </div>
+    <div class="log" id="run"><div class="empty">No run selected. Start one, or pick one in History.</div></div>
+  </section>
+
+  <section class="card pane" id="planPane">
+    <div class="pane-head"><h2 id="planTitle">Fix plan</h2><button class="btn" id="planRefresh">↻ Refresh</button></div>
+    <div class="log" id="plan"></div>
+  </section>
+
+  <section class="card pane table-card" id="histPane">
+    <div class="pane-head" style="padding:16px 16px 0"><h2>History · <span class="envName"></span></h2></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Started</th><th>Action</th><th>Status</th><th>Duration</th><th>Plan id</th></tr></thead>
+        <tbody id="hist"></tbody>
+      </table>
+      <div class="empty" id="histEmpty" hidden>No run for this environment yet.</div>
+    </div>
+  </section>
+</main>
+<div id="toast" role="alert"></div>
+
+<script>
+const TOKEN = "{{TOKEN}}";
+const H = { "Content-Type": "application/json", "X-Token": TOKEN };
+let env = null, state = null, runSource = null, runJobId = null;
+const LABEL = { daily: "Daily check", plan: "Plan fixes", apply: "Apply plan", "tunnel-open": "Open tunnel", "tunnel-close": "Close tunnel", bastion: "Bastion state" };
+const STATUS = { ok: "✓ ok", failed: "✗ failed", running: "● running", stopping: "■ stopping", stopped: "■ stopped", interrupted: "✗ interrupted" };
+const PLATFORM = { "aws-ec2-bastion": "AWS EC2", "azure-ssh-vm": "Azure VM" };
+const $ = s => document.querySelector(s);
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 6000); }
+
+function classify(line) {
+  if (/FAILED|REFUSED|✗|❌|error/i.test(line) && !/0 failed|errors?: ?0/i.test(line)) return "err";
+  if (/WARN|⚠|skip |✋ manual/.test(line)) return "warn";
+  if (/\] == |^▶|^■|^\$ |^──/.test(line)) return "step";
+  if (/✓|✅|Posted|Tunnel open|PLAN ID/.test(line)) return "ok";
+  if (/^\(exit 0\)$/.test(line)) return "dim";
+  return "";
+}
+
+function appendLine(box, line, follow, keep = 6000) {
+  const d = document.createElement("div");
+  const c = classify(line);
+  if (c) d.className = c;
+  if (line.startsWith("  ↳ ")) d.classList.add("sub");
+  d.textContent = line || " ";
+  box.appendChild(d);
+  while (box.childElementCount > keep) box.firstChild.remove();
+  if (follow) box.scrollTop = box.scrollHeight;
+  return d;
+}
+
+// ---------- live log: only the selected environment's lines ("HH:MM:SS [env] ...")
+const logBox = $("#log");
+function logVisible(line) {
+  if (!env || !line.includes(`[${env}]`)) return false;
+  const f = $("#logFilter").value.trim().toLowerCase();
+  if (f && !line.toLowerCase().includes(f)) return false;
+  if ($("#logProblems").checked && !["warn", "err"].includes(classify(line))) return false;
+  return true;
+}
+function refilterLog() {
+  for (const d of logBox.children) d.hidden = !logVisible(d.textContent);
+  if ($("#logFollow").checked) logBox.scrollTop = logBox.scrollHeight;
+}
+function connectLog() {
+  const es = new EventSource(`/api/log?t=${TOKEN}`);
+  es.onopen = () => $("#logStatus").textContent = "● connected";
+  es.onmessage = e => {
+    const line = JSON.parse(e.data);
+    if (!line.trim()) return;
+    const d = appendLine(logBox, line, false, 20000);
+    d.hidden = !logVisible(line);
+    if ($("#logFollow").checked) logBox.scrollTop = logBox.scrollHeight;
+  };
+  es.onerror = () => $("#logStatus").textContent = "○ reconnecting…";
+}
+$("#logFilter").addEventListener("input", refilterLog);
+$("#logProblems").addEventListener("change", refilterLog);
+$("#logClear").onclick = () => logBox.replaceChildren();
+
+// ---------- run output
+function clearRun(message) {
+  if (runSource) { runSource.close(); runSource = null; }
+  runJobId = null;
+  $("#runTitle").textContent = "Run output";
+  const box = $("#run"); box.replaceChildren();
+  const d = document.createElement("div"); d.className = "empty"; d.textContent = message; box.appendChild(d);
+}
+function showRun(meta, focus = true) {
+  if (runSource) runSource.close();
+  runJobId = meta.id;
+  const box = $("#run"); box.replaceChildren();
+  $("#runTitle").textContent = `${LABEL[meta.kind] || meta.kind} · ${new Date(meta.started * 1000).toLocaleString()}`;
+  runSource = new EventSource(`/api/job?id=${encodeURIComponent(meta.id)}&t=${TOKEN}`);
+  runSource.onmessage = e => {
+    const line = JSON.parse(e.data);
+    appendLine(box, line, $("#runFollow").checked, 20000);
+    const m = line.match(/PLAN ID: ([0-9a-f]{12})/);
+    if (m && meta.env === env) $("#planId").value = m[1];
+  };
+  runSource.addEventListener("end", () => { runSource.close(); runSource = null; refreshState(); });
+  if (focus) selectPane("runPane");
+}
+
+// ---------- fix plan
+async function loadPlan() {
+  const box = $("#plan"); box.replaceChildren();
+  if (!state || !state.envs[env].fixes) { $("#planTitle").textContent = "Fix plan"; appendLine(box, `ISM fixes are not enabled on ${env}.`, false); return; }
+  const parts = await (await fetch(`/api/plan?env=${env}&t=${TOKEN}`)).json();
+  let newest = 0;
+  for (const [name, p] of Object.entries(parts)) {
+    appendLine(box, `──────── ${name} ────────`, false);
+    if (!p.text) { appendLine(box, "(no plan yet: run Plan fixes)", false); continue; }
+    newest = Math.max(newest, p.mtime);
+    for (const line of p.text.split("\n")) appendLine(box, line, false, 50000);
+  }
+  $("#planTitle").textContent = newest ? `Fix plan · ${new Date(newest * 1000).toLocaleString()}` : "Fix plan · no dry run yet";
+}
+$("#planRefresh").onclick = loadPlan;
+
+// ---------- state
+function fmtDur(m) { const s = Math.round(((m.ended || Date.now() / 1000) - m.started)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; }
+function setStat(id, cls, value, detail) {
+  const el = $(id); el.className = `stat ${cls}`;
+  el.querySelector(".value").textContent = value;
+  el.querySelector(".detail").textContent = detail;
+}
+async function refreshState() {
+  try { state = await (await fetch(`/api/state?t=${TOKEN}`)).json(); } catch { return; }
+  const s = state.envs[env];
+  if (!s) return;
+  const job = state.job, busy = !!job;
+
+  $("#pageTitle").textContent = s.report_title || "OpenSearch ops";
+  $("#envBadge").textContent = env;
+  $("#pageSub").textContent = `${s.domain} · ${PLATFORM[s.platform] || s.platform} · localhost:${s.port}`;
+
+  setStat("#statTunnel", s.tunnel ? "ok" : "", s.tunnel ? "⇄ Open" : "○ Closed", `localhost:${s.port}`);
+  setStat("#statPlatform", s.setup_problem ? "err" : "", PLATFORM[s.platform] || s.platform, s.setup_problem ? `✗ ${s.setup_problem}` : "ready");
+  setStat("#statFixes", s.fixes ? "info" : "", s.fixes ? "Enabled" : "Disabled", s.fixes ? "plan, approve, apply" : 'set "fixes": true to enable');
+  if (!busy) setStat("#statJob", "", "Idle", "");
+  else if (job.env === env) setStat("#statJob", "info", `● ${LABEL[job.kind] || job.kind}`, `${STATUS[job.status] || job.status} · ${fmtDur(job)}`);
+  else setStat("#statJob", "warn", `● busy on ${job.env}`, `${LABEL[job.kind] || job.kind} · ${fmtDur(job)}`);
+  $("#stopBtn").hidden = !busy;
+
+  $("#tunnelNote").textContent = s.setup_problem ? `✗ Not ready: ${s.setup_problem}.` : `The bastion is started if needed and put back as it was when the tunnel closes.`;
+  for (const b of document.querySelectorAll(".act")) {
+    const fixKind = ["plan", "apply"].includes(b.dataset.kind);
+    b.disabled = busy || (fixKind && !s.fixes);
+  }
+  $("#fixNote").innerHTML = s.fixes
+    ? "Indices past their retention are <b>deleted by ISM at its next run</b> after an apply. The apply refuses if the plan changed since it was made."
+    : `ISM fixes are not enabled on <b></b> (set <code>"fixes": true</code> for it in the environments file).`;
+  if (!s.fixes) $("#fixNote b").textContent = env;
+
+  const runs = state.history.filter(m => m.env === env);
+  const tb = $("#hist"); tb.replaceChildren();
+  $("#histEmpty").hidden = runs.length > 0;
+  for (const m of runs) {
+    const tr = document.createElement("tr");
+    const cells = [new Date(m.started * 1000).toLocaleString(), LABEL[m.kind] || m.kind, null, fmtDur(m), m.plan_id || ""];
+    for (const v of cells) {
+      const td = document.createElement("td");
+      if (v === null) { const b = document.createElement("span"); b.className = `badge ${m.status}`; b.textContent = STATUS[m.status] || m.status; td.appendChild(b); }
+      else td.textContent = v;
+      tr.appendChild(td);
+    }
+    tr.onclick = () => showRun(m);
+    tb.appendChild(tr);
+  }
+  if (job && job.env === env && runJobId !== job.id) showRun(job, false);
+}
+
+async function run(kind) {
+  const body = { kind, env, no_post: $("#noPost").checked, no_fix: $("#noFix").checked };
+  if (kind === "apply") {
+    body.plan_id = $("#planId").value.trim(); body.confirm = $("#confirm").value.trim();
+    if (body.confirm !== env) { toast(`Type "${env}" in the confirmation box to apply.`); return; }
+  }
+  const r = await fetch("/api/run", { method: "POST", headers: H, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) { toast(j.error || `HTTP ${r.status}`); return; }
+  $("#confirm").value = "";
+  await refreshState(); showRun(j.job);
+}
+for (const b of document.querySelectorAll(".act")) b.onclick = () => run(b.dataset.kind);
+$("#stopBtn").onclick = async () => { await fetch("/api/stop", { method: "POST", headers: H, body: "{}" }); refreshState(); };
+
+// ---------- environment + views
+function setEnv(e) {
+  env = e;
+  $("#envSelect").value = e;
+  for (const n of document.querySelectorAll(".envName")) n.textContent = e;
+  $("#planId").value = ""; $("#confirm").value = "";
+  $("#confirm").placeholder = `type "${e}" to confirm`;
+  try { localStorage.setItem("opensearch-ops-console-env", e); } catch {}
+  refilterLog();
+  if (!runJobId || !state || !state.history.some(m => m.id === runJobId && m.env === e)) clearRun(`No run selected for ${e}. Start one, or pick one in History.`);
+  refreshState().then(() => { if ($("#planPane").classList.contains("active")) loadPlan(); });
+}
+$("#envSelect").addEventListener("change", e => setEnv(e.target.value));
+function selectPane(id) {
+  for (const n of document.querySelectorAll(".nav-item")) {
+    if (n.dataset.pane === id) n.setAttribute("aria-current", "page"); else n.removeAttribute("aria-current");
+  }
+  for (const p of document.querySelectorAll(".pane")) p.classList.toggle("active", p.id === id);
+  if (id === "planPane") loadPlan();
+}
+for (const n of document.querySelectorAll(".nav-item")) n.onclick = () => selectPane(n.dataset.pane);
+
+async function init() {
+  state = await (await fetch(`/api/state?t=${TOKEN}`)).json();
+  const names = Object.keys(state.envs);
+  const select = $("#envSelect");
+  for (const n of names) {
+    const s = state.envs[n];
+    const o = document.createElement("option");
+    o.value = n; o.textContent = `${n} — ${PLATFORM[s.platform] || s.platform}`;
+    select.appendChild(o);
+  }
+  let saved = null;
+  try { saved = localStorage.getItem("opensearch-ops-console-env"); } catch {}
+  setEnv(names.includes(saved) ? saved : names[0]);
+  connectLog();
+  setInterval(refreshState, 3000);
+}
+init();
+</script>
+</body>
+</html>

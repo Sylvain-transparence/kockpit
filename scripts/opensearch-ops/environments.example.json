@@ -1,0 +1,48 @@
+{
+  "report_title": "OpenSearch health",
+  "slack_channel_id": "C0123456789",
+  "slack_channel_name": "#opensearch-reports",
+  "notes_file": "~/.config/kockpit-ops/notes.md",
+
+  "environments": {
+    "prod": {
+      "aws_profile": "my-company-prod",
+      "aws_region": "eu-west-1",
+      "bastion_instance_id": "i-0123456789abcdef0",
+      "bastion_user": "ec2-user",
+      "ssh_key": "~/.ssh/my-company-prod-bastion.pem",
+      "security_group_id": "sg-0123456789abcdef0",
+      "ssh_rule_id": "sgr-0123456789abcdef0",
+      "ssh_rule_description": "kockpit-ops",
+      "opensearch_host": "vpc-my-domain-prod-abcdefghijklmnopqrstuvwxyz.eu-west-1.es.amazonaws.com",
+      "opensearch_domain": "my-domain-prod",
+      "local_port": 9210,
+      "fixes": false
+    },
+    "staging": {
+      "aws_profile": "my-company-staging",
+      "bastion_instance_id": "i-0fedcba9876543210",
+      "ssh_key": "~/.ssh/my-company-staging-bastion.pem",
+      "security_group_id": "sg-0fedcba9876543210",
+      "ssh_rule_id": "sgr-0fedcba9876543210",
+      "opensearch_host": "vpc-my-domain-staging-zyxwvutsrqponmlkjihgfedcba.eu-west-1.es.amazonaws.com",
+      "local_port": 9211,
+      "fixes": true
+    },
+    "azure-prod": {
+      "platform": "azure-ssh-vm",
+      "azure_subscription": "00000000-0000-0000-0000-000000000000",
+      "resource_group": "my-rg-prod",
+      "bastion_vm": "my-bastion-prod",
+      "opensearch_host": "opensearch-0-prod",
+      "opensearch_port": 9200,
+      "opensearch_scheme": "http",
+      "local_port": 9220,
+      "report_title": "Azure OpenSearch health",
+      "slack_channel_id": "C0987654321",
+      "slack_channel_name": "#azure-opensearch-reports",
+      "notes_file": "~/.config/kockpit-ops/notes-azure.md",
+      "fixes": false
+    }
+  }
+}
