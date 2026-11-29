@@ -351,10 +351,11 @@ class Handler(BaseHTTPRequestHandler):
             envs = {e: {"tunnel": tunnel_open(e), "port": CONFIG[e]["local_port"],
                         "domain": CONFIG[e]["opensearch_domain"],
                         "platform": CONFIG[e]["platform"], "setup_problem": CONFIG[e]["setup_problem"],
+                        "report_title": CONFIG[e]["report_title"],
                         "fixes": e in FIX_ENVS} for e in ENVS}
             cur = CURRENT["job"]
             self._json({"envs": envs, "job": cur.meta() if cur else None, "history": history(),
-                        "claude": CLAUDE, "title": CFG["report_title"]})
+                        "claude": CLAUDE})
         elif url.path == "/api/log":
             self._sse_file(AGENT_LOG)
         elif url.path == "/api/job":

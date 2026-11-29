@@ -91,7 +91,8 @@ tbody tr:hover { background: var(--panel-2); }
 </head>
 <body>
 <header>
-  <h1 id="appTitle">OpenSearch ops</h1>
+  <h1>OpenSearch ops</h1>
+  <span class="muted" id="envTitle"></span>
   <div class="seg" id="envSeg" role="group" aria-label="Environment"></div>
   <div class="chips" id="chips"></div>
 </header>
@@ -279,6 +280,7 @@ async function refreshState() {
     c.querySelector("b").textContent = e; chips.appendChild(c);
   }
   const s = state.envs[env];
+  $("#envTitle").textContent = s.report_title ? `reports: ${s.report_title} (${env})` : "";
   $("#tunnelNote").textContent = `${s.domain} · ${s.platform} · local port ${s.port} · tunnel ${s.tunnel ? "open" : "closed"}` + (s.setup_problem ? ` · ✗ not ready: ${s.setup_problem}` : "");
   const job = state.job, busy = !!job;
   $("#jobCard").hidden = !busy;
@@ -338,8 +340,6 @@ for (const t of document.querySelectorAll(".tabs button")) t.onclick = () => sel
 async function init() {
   state = await (await fetch(`/api/state?t=${TOKEN}`)).json();
   const names = Object.keys(state.envs);
-  $("#appTitle").textContent = state.title || "OpenSearch ops";
-  document.title = `${state.title || "OpenSearch ops"} console`;
   let saved = null;
   try { saved = localStorage.getItem("opensearch-ops-console-env"); } catch {}
   env = names.includes(saved) ? saved : names[0];
