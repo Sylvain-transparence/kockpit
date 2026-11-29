@@ -31,7 +31,7 @@ Everything that reaches the cloud (bastion, security group, profile, subscriptio
 
 ## 1. Setup
 
-Run `scripts/opensearch-ops/tunnel.sh --env <env>`. It opens the tunnel the way the environment's platform needs (on AWS it also starts the bastion if needed and allows the current IP on its SSH rule; on Azure it uses `az ssh vm`). If the tunnel is already open, it says so and does nothing. If it prints `Setup FAILED`, stop: skip collecting and posting, still run the teardown, and return the error.
+Run `scripts/opensearch-ops/tunnel.sh --env <env>`. It opens the tunnel the way the environment's platform needs (it starts the bastion if needed; on AWS it also allows the current IP on its SSH rule, on Azure it uses `az ssh vm`). If the tunnel is already open, it says so and does nothing. If it prints `Setup FAILED`, stop: skip collecting and posting, still run the teardown, and return the error.
 
 ## 2. Collect
 
@@ -52,7 +52,7 @@ Fetch every endpoint with `os-get.sh --env <env> -o <name> '<path>'`. It saves t
 
 ## 3. Teardown
 
-Run `scripts/opensearch-ops/tunnel.sh --env <env> --stop`. It closes the tunnel, and on AWS stops the bastion again if it was stopped before setup. Keep its last line (what happened to the bastion) for the report.
+Run `scripts/opensearch-ops/tunnel.sh --env <env> --stop`. It closes the tunnel, and stops (or deallocates) the bastion again if it was so before setup. Keep its last line (what happened to the bastion) for the report.
 
 ## 4. Publish to Slack
 

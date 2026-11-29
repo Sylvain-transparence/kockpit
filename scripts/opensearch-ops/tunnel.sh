@@ -9,8 +9,9 @@
 #   aws-ec2-bastion  starts the EC2 bastion if needed (and stops it again on --stop if it was
 #                    stopped before), points the bastion security group's SSH rule
 #                    (ssh_rule_id) at your public IPv4, and forwards through `ssh`.
-#   azure-ssh-vm     `az ssh vm` to the bastion VM (Azure AD login) and forwards through it.
-#                    The VM itself is never started or stopped.
+#   azure-ssh-vm     starts the bastion VM if needed (and on --stop deallocates or stops it
+#                    again if it was so before), then `az ssh vm` (Azure AD login) and
+#                    forwards through it.
 
 set -euo pipefail
 # shellcheck source=common.sh
@@ -110,50 +111,99 @@ aws_stop() {
 
 AZ_HINT="if az hangs without an error, Microsoft endpoints may be unreachable over IPv6 on this network: try with IPv6 off"
 
-azure_start() {
-  # 1. Is the bastion VM running? (az needs a valid login; it can hang on IPv6, hence the timeout.)
-  local power rc=0
-  power=$(with_timeout 60 az vm get-instance-view -g "$OPS_RESOURCE_GROUP" -n "$OPS_BASTION_VM" \
-    ${OPS_AZURE_SUBSCRIPTION:+--subscription "$OPS_AZURE_SUBSCRIPTION"} \
-    --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus | [0]" -o tsv 2>&1) || rc=$?
+# az_vm SECONDS <az vm subcommand and args>: run `az vm ...` on the bastion VM with a timeout.
+# Prints az's output; exits the script with a clear message on timeout or error.
+az_vm() {
+  local secs="$1" out rc=0; shift
+  out=$(with_timeout "$secs" az vm "$@" -g "$OPS_RESOURCE_GROUP" -n "$OPS_BASTION_VM" \
+    ${OPS_AZURE_SUBSCRIPTION:+--subscription "$OPS_AZURE_SUBSCRIPTION"} 2>&1) || rc=$?
   if [[ $rc -eq 142 ]]; then
-    log "Setup FAILED: az didn't answer within 60 s ($AZ_HINT)."
+    log "FAILED: 'az vm $1' didn't answer within $secs s ($AZ_HINT)." >&2
     exit 1
   elif [[ $rc -ne 0 ]]; then
-    log "Setup FAILED: az vm get-instance-view failed: $(echo "$power" | tail -1) (logged in? 'az login')"
+    log "FAILED: 'az vm $1' failed: $(echo "$out" | grep -v '^$' | tail -1) (logged in? 'az login')" >&2
     exit 1
   fi
-  log "Bastion VM $OPS_BASTION_VM: $power"
+  echo "$out"
+}
+
+# "VM running", "VM deallocated", "VM stopped", "VM starting", ...
+azure_power_state() {
+  az_vm 60 get-instance-view \
+    --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus | [0]" -o tsv
+}
+
+azure_start() {
+  # 0. Note the VM's power state, so --stop can put it back. Keep an older value if one is
+  #    saved: a previous run started the VM and was never stopped.
+  local initial power
+  if [[ ! -f "$OPS_STATE_FILE" ]]; then
+    initial=$(azure_power_state) || { log "Setup FAILED: could not read the bastion VM's state."; exit 1; }
+    echo "$initial" > "$OPS_STATE_FILE"
+  fi
+  initial=$(cat "$OPS_STATE_FILE")
+  log "Bastion VM $OPS_BASTION_VM state before setup: $initial"
+
+  # 1. Start it if needed (az vm start returns once the VM is running: a minute or two).
+  power=$(azure_power_state) || { log "Setup FAILED: could not read the bastion VM's state."; exit 1; }
+  local just_started=false
   if [[ "$power" != "VM running" ]]; then
-    log "Setup FAILED: the bastion VM is not running (this tool never starts Azure VMs)."
-    exit 1
+    log "Starting the bastion VM (currently '$power') and waiting until it's running..."
+    az_vm 600 start >/dev/null
+    just_started=true
+    log "Bastion VM running."
   fi
 
   # 2. Open the tunnel in the background: az ssh vm passes everything after -- to ssh.
-  log "Opening the tunnel with az ssh vm..."
-  nohup az ssh vm -g "$OPS_RESOURCE_GROUP" -n "$OPS_BASTION_VM" \
-    ${OPS_AZURE_SUBSCRIPTION:+--subscription "$OPS_AZURE_SUBSCRIPTION"} \
-    -- -N "${SSH_OPTS[@]}" -L "$FORWARD" > "$OPS_TUNNEL_LOG" 2>&1 &
-  local pid=$! i
-  # 3. Wait until the domain answers through it (az fetches a certificate first: a few seconds).
-  for i in $(seq 1 45); do
-    if curl -sk -o /dev/null --max-time 3 "$LOCAL_URL/"; then
-      return 0
+  #    Right after a start, sshd and the Azure AD login extension may need a minute: retry.
+  local attempts=1 attempt pid i
+  $just_started && attempts=5
+  for attempt in $(seq 1 "$attempts"); do
+    log "Opening the tunnel with az ssh vm (attempt $attempt/$attempts)..."
+    nohup az ssh vm -g "$OPS_RESOURCE_GROUP" -n "$OPS_BASTION_VM" \
+      ${OPS_AZURE_SUBSCRIPTION:+--subscription "$OPS_AZURE_SUBSCRIPTION"} \
+      -- -N "${SSH_OPTS[@]}" -L "$FORWARD" > "$OPS_TUNNEL_LOG" 2>&1 &
+    pid=$!
+    # 3. Wait until the cluster answers through it (az fetches a certificate first: a few seconds).
+    for i in $(seq 1 45); do
+      if curl -sk -o /dev/null --max-time 3 "$LOCAL_URL/"; then
+        return 0
+      fi
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 2
+    done
+    kill "$pid" 2>/dev/null || true
+    pkill -f "$OPS_TUNNEL_PATTERN" 2>/dev/null || true
+    if [[ $attempt -lt $attempts ]]; then
+      log "Not up yet ($(grep -v '^$' "$OPS_TUNNEL_LOG" | tail -1)), retrying in 20 s..."
+      sleep 20
     fi
-    if ! kill -0 "$pid" 2>/dev/null; then
-      log "Setup FAILED: az ssh vm exited: $(tail -2 "$OPS_TUNNEL_LOG" | tr '\n' ' ')"
-      exit 1
-    fi
-    sleep 2
   done
-  kill "$pid" 2>/dev/null || true
-  pkill -f "$OPS_TUNNEL_PATTERN" 2>/dev/null || true
-  log "Setup FAILED: no answer on $LOCAL_URL after 90 s ($AZ_HINT). az output: $(tail -2 "$OPS_TUNNEL_LOG" | tr '\n' ' ')"
+  log "Setup FAILED: no answer on $LOCAL_URL ($AZ_HINT). az output: $(grep -v '^$' "$OPS_TUNNEL_LOG" | tail -2 | tr '\n' ' ')"
+  log "Run --stop to put the bastion VM back as it was."
   exit 1
 }
 
 azure_stop() {
-  log "Bastion VM $OPS_BASTION_VM left as it is (Azure VMs are never started or stopped by this tool)."
+  if [[ ! -f "$OPS_STATE_FILE" ]]; then
+    log "No saved bastion VM state: leaving the VM as it is."
+    return
+  fi
+  local initial_state
+  initial_state=$(cat "$OPS_STATE_FILE")
+  case "$initial_state" in
+    "VM deallocated"|"VM deallocating")
+      log "The bastion VM was deallocated before the tunnel was opened: deallocating it (stops compute billing)..."
+      az_vm 600 deallocate >/dev/null
+      log "Bastion VM deallocated." ;;
+    "VM stopped"|"VM stopping")
+      log "The bastion VM was stopped before the tunnel was opened: stopping it..."
+      az_vm 600 stop >/dev/null
+      log "Bastion VM stopped." ;;
+    *)
+      log "The bastion VM was '$initial_state' before the tunnel was opened: leaving it running." ;;
+  esac
+  rm -f "$OPS_STATE_FILE"
 }
 
 # ------------------------------------------------------------------ common

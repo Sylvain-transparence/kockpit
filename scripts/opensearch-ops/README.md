@@ -40,8 +40,8 @@ you: /opensearch-daily staging            (or the console's "Run daily check")
   may update.
 - **Azure environments:** Azure CLI with the `ssh` extension (`az extension add --name ssh`),
   logged in (`az login`), and a bastion VM you may log into with `az ssh vm` (Azure AD login,
-  role *Virtual Machine User Login* or *Administrator Login*). The bastion VM must be running:
-  the tooling never starts or stops Azure VMs.
+  role *Virtual Machine User Login* or *Administrator Login*), and the right to start and
+  deallocate it (e.g. *Virtual Machine Contributor*) if it isn't always running.
 - [Claude Code](https://claude.com/claude-code) for the agents and skills, and its Slack
   connector if reports should be posted to Slack. The scripts and the console's Plan/Apply
   buttons work without either.
@@ -150,8 +150,10 @@ aws ec2 describe-instances --profile P \
 | `azure_subscription` | no | Subscription id or name, if it isn't your `az` default. | `az account list -o table` |
 | `opensearch_host` | yes | (see above) The node the bastion forwards to, as the bastion resolves it (e.g. `opensearch-0-prod`, or a private IP). | the cluster's inventory / `az vm list-ip-addresses` |
 
-The bastion VM must be running: the tunnel checks its power state and stops with
-`Setup FAILED` otherwise, without starting it.
+Like the EC2 bastion, the VM is started when needed (`az vm start`, a minute or two) and put
+back as it was on teardown: **deallocated** again if it was deallocated (no compute billing),
+**stopped** if it was stopped, left running if it was running. Right after a start, the tunnel
+retries `az ssh vm` a few times while sshd and the Azure AD login extension come up.
 
 ### Adding an environment, step by step
 
@@ -242,7 +244,7 @@ change it):
 |---|---|
 | `opensearch-ops.log` | one line per step and per request, tagged `[<env>]`: `tail -f` it to follow a run |
 | `run/<env>/` | raw responses of the last run, and `ism-fix/` plans (emptied at each tunnel setup) |
-| `bastion-<env>.state` | the bastion's state before setup, so teardown puts it back (AWS) |
+| `bastion-<env>.state` | the bastion's state (EC2 instance or Azure VM) before setup, so teardown puts it back |
 | `tunnel-<env>.log` | output of `az ssh vm` for the last tunnel (Azure) |
 | `console-runs/` | outputs of the console's jobs |
 
@@ -303,6 +305,7 @@ relative to it.
 | ssh hangs or `Permission denied (publickey)` (AWS) | Wrong `ssh_key` or `bastion_user`, the SSH rule points at an old IP (re-run setup), or the instance isn't a real bastion (see the AWS section). |
 | `az didn't answer within 60 s` (Azure) | `az` can hang when Microsoft endpoints don't answer over IPv6 on your network: check with `curl -4` vs `curl -6 https://login.microsoftonline.com`, and turn IPv6 off for that network if only IPv4 works. |
 | `az vm get-instance-view failed` / `az ssh vm exited` (Azure) | Not logged in (`az login`), wrong subscription, missing `ssh` extension, or no VM login role on the bastion. The full `az` output is in `~/.local/state/kockpit-ops/tunnel-<env>.log`. |
-| `the bastion VM is not running` (Azure) | Start it in the portal or with `az vm start`; the tooling never starts Azure VMs. |
+| `'az vm start' failed` / `'az vm deallocate' failed` (Azure) | Your account may log into the VM but not start or deallocate it: ask for a role that allows it (e.g. *Virtual Machine Contributor* on the VM), or start it yourself before the run. |
+| A setup failed after starting the bastion | Run `tunnel.sh --env <name> --stop`: it puts the bastion back as it was (the agents always do). |
 | An agent says a command was blocked | Run Claude Code from the repository root, with the paths exactly as in the agent. |
 | `REFUSED: the plan changed since it was approved` | The cluster changed between plan and apply: review the new plan. |
