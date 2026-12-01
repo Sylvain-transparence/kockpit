@@ -107,6 +107,12 @@ variable "lambda_auth_zip_url" {
   default     = "https://github.com/mahieddine-ichir/kockpit/releases/download/lambda-auth-dev-latest/lambda-auth.zip"
 }
 
+variable "lambda_auth_redeploy_token" {
+  description = "Change this value to redeploy the Lambda@Edge auth function from lambda_auth_zip_url when the URL has not changed (e.g. a new build behind a \"latest\" release URL)"
+  type        = string
+  default     = ""
+}
+
 variable "auto_deploy" {
   description = "Whether to automatically download and deploy the console UI"
   type        = bool
