@@ -11,6 +11,11 @@ export type AuditValue =
   | (AuditValue | undefined)[]
   | { [key: string]: AuditValue | undefined };
 export type AuditEvent = Record<string, AuditValue | undefined>;
+export interface AuditIndexedKeyValue {
+  key: string;
+  value: string;
+  valueInteger?: number;
+}
 export interface AuditReport {
   id: string;
   domain: string;
@@ -23,7 +28,7 @@ export interface AuditReport {
   /** Kockpit Instant: epoch seconds, NOT JavaScript milliseconds. */
   start: number;
   end: number;
-  indexedKeyValues: { key: string; value: string }[];
+  indexedKeyValues: AuditIndexedKeyValue[];
   audits: { type: string; events: AuditEvent[] }[];
 }
 export interface AuditRecord {
@@ -31,6 +36,14 @@ export interface AuditRecord {
   /** Same partition key as the Java Kafka SDK: domain-env-appId. */
   key: string;
   value: Buffer;
+}
+interface QueuedAuditRecord {
+  record: AuditRecord;
+  runInContext: ReturnType<typeof AsyncLocalStorage.snapshot>;
+}
+interface EncodedAuditReport {
+  json: Buffer;
+  indexesDropped: boolean;
 }
 export interface AuditTransport {
   send(record: AuditRecord): Promise<void>;
@@ -57,7 +70,8 @@ export interface AuditClientOptions {
       | 'transport_failed'
       | 'invalid_request_id'
       | 'invalid_index'
-      | 'index_budget_exceeded',
+      | 'index_budget_exceeded'
+      | 'truncation_summary_omitted',
   ) => void;
 }
 export interface AuditStart {
@@ -79,7 +93,7 @@ function boundedInteger(value: number, min: number, max: number): number {
   return value;
 }
 const TRACE_ID_INDEX = 'traceId';
-const MAX_CUSTOM_INDEXES = 31; // The report reserves one of its 32 indexes for traceId.
+const MAX_NON_TRACE_INDEXES = 31; // The report reserves one of its 32 indexes for traceId.
 const TRUNCATED_EVENT_TYPE = 'sdk.truncated';
 
 function isValidText(value: unknown, limit = 1024): value is string {
@@ -131,6 +145,7 @@ function eventCopy(event: AuditEvent): AuditEvent {
 export class AuditSpan {
   private readonly groups = new Map<string, AuditEvent[]>();
   private readonly indexed = new Map<string, string>();
+  private httpIndexes?: AuditIndexedKeyValue[];
   private count = 0;
   private bytes = 0;
   private truncated = 0;
@@ -166,13 +181,39 @@ export class AuditSpan {
       key === TRACE_ID_INDEX ||
       !isValidText(key, 128) ||
       !isValidText(value) ||
-      (!this.indexed.has(key) && this.indexed.size >= MAX_CUSTOM_INDEXES)
+      (!this.indexed.has(key) && this.indexed.size >= MAX_NON_TRACE_INDEXES)
     ) {
       this.client.diagnostic('invalid_index');
       return this;
     }
     this.indexed.set(key, value);
     return this;
+  }
+  /** @internal Index the first incoming HTTP event recorded by the helper. */
+  indexIncomingHttp(path: string, method: string, status: number): void {
+    if (this.finished || this.httpIndexes) return;
+    const indexes: AuditIndexedKeyValue[] = [];
+    if (isValidText(path)) indexes.push({ key: 'requestUri', value: path });
+    if (isValidText(method)) indexes.push({ key: 'httpMethod', value: method });
+    if (Number.isInteger(status) && status >= -2147483648 && status <= 2147483647) {
+      indexes.push({ key: 'httpStatus', value: String(status), valueInteger: status });
+    }
+    this.httpIndexes = indexes;
+    if (indexes.length < 3) this.client.diagnostic('invalid_index');
+  }
+  private buildIndexes() {
+    const httpIndexes = this.httpIndexes ?? [];
+    const custom = Array.from(this.indexed, ([key, value]) => ({ key, value }))
+      .filter(({ key }) => !httpIndexes.some((index) => index.key === key));
+    const remaining = MAX_NON_TRACE_INDEXES - httpIndexes.length;
+    return {
+      indexedKeyValues: [
+        ...httpIndexes,
+        ...custom.slice(0, remaining),
+        { key: TRACE_ID_INDEX, value: this.requestId },
+      ],
+      limitExceeded: custom.length > remaining,
+    };
   }
   /** Reserve capacity before adding events; essential admission still obeys the total limits. */
   reserveEssential(events: number, bytes: number): this {
@@ -243,24 +284,24 @@ export class AuditSpan {
       this.groups.set(TRUNCATED_EVENT_TYPE, [
         { droppedEvents: this.truncated, droppedByType: Object.fromEntries(this.droppedByType) },
       ]);
-    return this.client.submit({
+    const { indexedKeyValues, limitExceeded } = this.buildIndexes();
+    const accepted = this.client.submit({
       id: this.id,
       requestId: this.requestId,
       start: this.start,
       end,
-      indexedKeyValues: [
-        ...Array.from(this.indexed, ([key, value]) => ({ key, value })),
-        { key: TRACE_ID_INDEX, value: this.requestId },
-      ],
+      indexedKeyValues,
       audits: [...this.groups].map(([type, events]) => ({ type, events })),
     });
+    if (limitExceeded) this.client.diagnostic('invalid_index');
+    return accepted;
   }
 }
 
 /** Bounded, best-effort exporter. It never retries business operations. */
 export class AuditClient {
   private readonly context = new AsyncLocalStorage<AuditSpan>();
-  private readonly queue: AuditRecord[] = [];
+  private readonly queue: QueuedAuditRecord[] = [];
   private readonly identity: Pick<
     AuditReport,
     'domain' | 'env' | 'appId' | 'hostname' | 'artifact' | 'version'
@@ -340,7 +381,7 @@ export class AuditClient {
     }
     try {
       const { id, requestId, start, end, indexedKeyValues, audits } = report;
-      const { json, indexesDropped } = this.encodeReport({
+      const { json, indexesDropped, summaryOmitted } = this.encodeReport({
         ...this.identity,
         id,
         requestId,
@@ -354,10 +395,13 @@ export class AuditClient {
         key: `${this.identity.domain}-${this.identity.env}-${this.identity.appId}`,
         value: this.options.gzip ? gzipSync(json) : json,
       };
-      this.queue.push(record);
+      // Keep the submitter's application context without retaining the SDK span.
+      const runInContext = this.context.exit(() => AsyncLocalStorage.snapshot());
+      this.queue.push({ record, runInContext });
       this.counters.accepted++;
       this.schedule();
       if (indexesDropped) this.diagnostic('index_budget_exceeded');
+      if (summaryOmitted) this.diagnostic('truncation_summary_omitted');
       return true;
     } catch {
       this.counters.dropped++;
@@ -365,8 +409,34 @@ export class AuditClient {
       return false;
     }
   }
-  private encodeReport(report: AuditReport): { json: Buffer; indexesDropped: boolean } {
-    let json = Buffer.from(JSON.stringify(report));
+  private encodeReport(report: AuditReport): EncodedAuditReport & { summaryOmitted: boolean } {
+    const json = Buffer.from(JSON.stringify(report));
+    if (json.length <= this.maxReportBytes) {
+      return { json, indexesDropped: false, summaryOmitted: false };
+    }
+
+    const summaryIndex = report.audits.findIndex(({ type }) => type === TRUNCATED_EVENT_TYPE);
+    if (summaryIndex < 0) {
+      const encoded = this.fitIndexes(report, json);
+      if (encoded) return { ...encoded, summaryOmitted: false };
+    } else {
+      const audits = [...report.audits];
+      const { droppedEvents } = audits[summaryIndex].events[0] ?? {};
+      if (typeof droppedEvents === 'number') {
+        audits[summaryIndex] = { type: TRUNCATED_EVENT_TYPE, events: [{ droppedEvents }] };
+        const compact = this.fitIndexes({ ...report, audits });
+        if (compact) return { ...compact, summaryOmitted: false };
+      }
+      audits.splice(summaryIndex, 1);
+      const withoutSummary = this.fitIndexes({ ...report, audits });
+      if (withoutSummary) return { ...withoutSummary, summaryOmitted: true };
+    }
+    throw new Error('Report too large');
+  }
+  private fitIndexes(
+    report: AuditReport,
+    json = Buffer.from(JSON.stringify(report)),
+  ): EncodedAuditReport | undefined {
     if (json.length <= this.maxReportBytes) return { json, indexesDropped: false };
 
     const indexes = [...report.indexedKeyValues];
@@ -379,10 +449,10 @@ export class AuditClient {
       remainingBytes -= Buffer.byteLength(JSON.stringify(tag)) + (indexes.length > 1 ? 1 : 0);
       indexes.splice(i, 1);
     }
-    if (remainingBytes > this.maxReportBytes) throw new Error('Report too large');
-    json = Buffer.from(JSON.stringify({ ...report, indexedKeyValues: indexes }));
-    if (json.length > this.maxReportBytes) throw new Error('Report too large');
-    return { json, indexesDropped: true };
+    if (remainingBytes > this.maxReportBytes) return undefined;
+    const trimmed = Buffer.from(JSON.stringify({ ...report, indexedKeyValues: indexes }));
+    if (trimmed.length > this.maxReportBytes) return undefined;
+    return { json: trimmed, indexesDropped: true };
   }
   private schedule() {
     if (this.worker) return;
@@ -398,15 +468,20 @@ export class AuditClient {
     );
   }
   private async drain() {
-    let record: AuditRecord | undefined;
-    while ((record = this.queue.shift())) {
+    let queued: QueuedAuditRecord | undefined;
+    while ((queued = this.queue.shift())) {
+      const { record, runInContext } = queued;
       this.inFlight = true;
       try {
-        await this.options.transport.send(record);
-        this.counters.sent++;
-      } catch {
-        this.counters.failed++;
-        this.diagnostic('transport_failed');
+        await runInContext(async () => {
+          try {
+            await this.options.transport.send(record);
+            this.counters.sent++;
+          } catch {
+            this.counters.failed++;
+            this.diagnostic('transport_failed');
+          }
+        });
       } finally {
         this.inFlight = false;
       }

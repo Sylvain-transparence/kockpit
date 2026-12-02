@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { gunzipSync } from 'node:zlib';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   AuditClient,
   recordIncomingHttp,
@@ -75,9 +76,13 @@ describe('Kockpit audit stream contract', () => {
     const onDiagnostic = vi.fn();
     const { client, records } = capture({ onDiagnostic });
     await client.run(
-      { requestId: 'original', indexed: { traceId: 'initial-override' } },
+      {
+        requestId: 'original',
+        indexed: { traceId: 'initial-override', requestUri: '/manual', httpStatus: '418' },
+      },
       async (span) => {
         span.index('traceId', 'later-override');
+        span.index('httpMethod', 'MANUAL');
         expect(
           recordIncomingHttp(span, {
             startTimeMs: 1710500000000,
@@ -94,7 +99,12 @@ describe('Kockpit audit stream contract', () => {
     expect(await client.flush()).toBe(true);
     const report = decode(records[0]);
     expect(report.requestId).toBe('original');
-    expect(report.indexedKeyValues).toEqual([{ key: 'traceId', value: 'original' }]);
+    expect(report.indexedKeyValues).toEqual([
+      { key: 'requestUri', value: '/orders' },
+      { key: 'httpMethod', value: 'PUT' },
+      { key: 'httpStatus', value: '201', valueInteger: 201 },
+      { key: 'traceId', value: 'original' },
+    ]);
     expect(report.audits).toEqual([
       {
         type: 'builtin.web',
@@ -118,6 +128,31 @@ describe('Kockpit audit stream contract', () => {
     expect(onDiagnostic.mock.calls).toEqual([['invalid_index'], ['invalid_index']]);
     await client.close();
   });
+  it('gives incoming HTTP indexes priority over manual tags and the index count limit', async () => {
+    const { client, records } = capture();
+    const indexed = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`tag-${i}`, 'value']));
+    const span = client.start({ requestId: 'http-priority', indexed });
+    expect(recordIncomingHttp(span, {
+      startTimeMs: 1710500000000,
+      endTimeMs: 1710500000035,
+      method: 'GET',
+      path: '/first',
+      status: 503,
+    })).toBe(true);
+    span.index('tag-0', 'updated');
+    expect(span.finish()).toBe(true);
+    expect(await client.flush()).toBe(true);
+    const indexes = decode(records[0]).indexedKeyValues;
+    expect(indexes).toHaveLength(32);
+    expect(indexes.slice(0, 4)).toEqual([
+      { key: 'requestUri', value: '/first' },
+      { key: 'httpMethod', value: 'GET' },
+      { key: 'httpStatus', value: '503', valueInteger: 503 },
+      { key: 'tag-0', value: 'updated' },
+    ]);
+    expect(indexes.at(-1)).toEqual({ key: 'traceId', value: 'http-priority' });
+    await client.close();
+  });
   it('serializes an outgoing HTTP exchange with the consumer payload field', async () => {
     const { client, records } = capture();
     await client.run({}, async (span) => {
@@ -133,6 +168,7 @@ describe('Kockpit audit stream contract', () => {
       ).toBe(true);
     });
     expect(await client.flush()).toBe(true);
+    expect(decode(records[0]).indexedKeyValues.map(({ key }) => key)).toEqual(['traceId']);
     expect(decode(records[0]).audits).toEqual([
       {
         type: 'builtin.httpexchanges',
@@ -277,7 +313,8 @@ describe('Kockpit audit stream contract', () => {
 });
 
 describe('Bounded asynchronous export', () => {
-  it('exports queued reports and transport diagnostics outside the audit span', async () => {
+  it('exports each queued report in its own application context without an audit span', async () => {
+    const applicationContext = new AsyncLocalStorage<string>();
     let enteredFirstSend!: () => void;
     let releaseFirstSend!: () => void;
     const firstStarted = new Promise<void>((resolve) => {
@@ -286,13 +323,13 @@ describe('Bounded asynchronous export', () => {
     const firstBlocked = new Promise<void>((resolve) => {
       releaseFirstSend = resolve;
     });
-    const seen: Array<[string, string | undefined]> = [];
-    const diagnosticContexts: Array<string | undefined> = [];
+    const seen: Array<[string, string | undefined, string | undefined]> = [];
+    const diagnosticContexts: Array<[string | undefined, string | undefined]> = [];
     const { client } = capture({
       transport: {
         async send(record) {
           const { requestId } = decode(record);
-          seen.push([requestId, client.current()?.requestId]);
+          seen.push([requestId, applicationContext.getStore(), client.current()?.requestId]);
           if (requestId === 'first') {
             enteredFirstSend();
             await firstBlocked;
@@ -302,24 +339,26 @@ describe('Bounded asynchronous export', () => {
         },
       },
       onDiagnostic(code) {
-        if (code === 'transport_failed') diagnosticContexts.push(client.current()?.requestId);
+        if (code === 'transport_failed') {
+          diagnosticContexts.push([applicationContext.getStore(), client.current()?.requestId]);
+        }
       },
     });
 
-    await client.run({ requestId: 'first' }, async () => {
+    await applicationContext.run('ctx-first', () => client.run({ requestId: 'first' }, async () => {
       expect(client.current()?.requestId).toBe('first');
-    });
+    }));
     try {
       await firstStarted;
-      await client.run({ requestId: 'second' }, async () => {
+      await applicationContext.run('ctx-second', () => client.run({ requestId: 'second' }, async () => {
         expect(client.current()?.requestId).toBe('second');
-      });
+      }));
     } finally {
       releaseFirstSend();
     }
     expect(await client.flush()).toBe(true);
-    expect(seen).toEqual([['first', undefined], ['second', undefined]]);
-    expect(diagnosticContexts).toEqual([undefined]);
+    expect(seen).toEqual([['first', 'ctx-first', undefined], ['second', 'ctx-second', undefined]]);
+    expect(diagnosticContexts).toEqual([['ctx-second', undefined]]);
     await client.close();
   });
   it('snapshots array items without preserving caller-provided serialization hooks', async () => {
@@ -366,6 +405,53 @@ describe('Bounded asynchronous export', () => {
       audits: [{ type: 'pms', events: [{ state: 'READY' }] }],
     });
     expect(onDiagnostic.mock.calls).toEqual([['index_budget_exceeded']]);
+    await client.close();
+  });
+  it('shortens the truncation summary before it can discard accepted events', async () => {
+    const onDiagnostic = vi.fn();
+    const { client, records } = capture({ maxReportBytes: 4096, onDiagnostic });
+    const span = client.start({ requestId: 'truncation-test', startTimeMs: 1750197974047 });
+    const prefix = 'com.example.product.audit.' + 'Subsystem.Worker.Operation.'.repeat(5).slice(0, 98);
+    const types = Array.from({ length: 26 }, (_, i) => prefix + String(i).padStart(3, '0'));
+    for (const [i, type] of types.entries()) {
+      expect(span.tryEvent(type, { ok: true })).toBe(i < 10);
+    }
+    expect(span.finish(1750197974084)).toBe(true);
+    expect(await client.flush()).toBe(true);
+    expect(records[0].value.byteLength).toBeLessThanOrEqual(4096);
+    const report = decode(records[0]);
+    expect(report.audits.slice(0, -1)).toEqual(
+      types.slice(0, 10).map((type) => ({ type, events: [{ ok: true }] })),
+    );
+    expect(report.audits.at(-1)).toEqual({ type: 'sdk.truncated', events: [{ droppedEvents: 16 }] });
+    expect(onDiagnostic).not.toHaveBeenCalled();
+    await client.close();
+  });
+  it('keeps an exactly full required report when even the minimal truncation summary cannot fit', async () => {
+    const onDiagnostic = vi.fn();
+    const { client, records } = capture({ maxReportBytes: 4096, onDiagnostic });
+    const baseReport = {
+      id: 'report-id',
+      requestId: 'request-id',
+      start: 10,
+      end: 11,
+      indexedKeyValues: [{ key: 'traceId', value: 'request-id' }],
+      audits: [{ type: 'pms', events: [{ payload: '' }] }],
+    };
+    expect(client.submit(baseReport)).toBe(true);
+    expect(await client.flush()).toBe(true);
+    const payload = 'x'.repeat(4096 - records[0].value.byteLength);
+    expect(client.submit({
+      ...baseReport,
+      audits: [
+        { type: 'pms', events: [{ payload }] },
+        { type: 'sdk.truncated', events: [{ droppedEvents: 1 }] },
+      ],
+    })).toBe(true);
+    expect(await client.flush()).toBe(true);
+    expect(records[1].value.byteLength).toBe(4096);
+    expect(decode(records[1]).audits).toEqual([{ type: 'pms', events: [{ payload }] }]);
+    expect(onDiagnostic.mock.calls).toEqual([['truncation_summary_omitted']]);
     await client.close();
   });
   it('still rejects reports whose required data alone exceeds the byte limit', async () => {

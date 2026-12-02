@@ -12,22 +12,25 @@ export interface FilteredHttpExchange {
 }
 
 export function recordIncomingHttp(span: AuditSpan, exchange: FilteredHttpExchange): boolean {
-  return span.tryEvent('builtin.web', {
+  const { method, path, status } = exchange;
+  const accepted = span.tryEvent('builtin.web', {
     startTime: exchange.startTimeMs,
     endTime: exchange.endTimeMs,
     traceId: span.requestId,
     filtered: true,
     httpAuditedRequest: {
-      method: exchange.method,
-      uri: exchange.path,
+      method,
+      uri: path,
       params: {},
       body: exchange.requestBody ?? null,
     },
     httpAuditedResponse: {
-      status: exchange.status,
+      status,
       body: exchange.responseBody ?? null,
     },
   });
+  if (accepted) span.indexIncomingHttp(path, method, status);
+  return accepted;
 }
 
 export function recordOutgoingHttp(span: AuditSpan, exchange: FilteredHttpExchange): boolean {
