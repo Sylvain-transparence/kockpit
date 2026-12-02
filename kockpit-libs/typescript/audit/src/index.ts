@@ -42,6 +42,8 @@ export interface AuditClientOptions {
   appId: string;
   transport: AuditTransport;
   artifact?: string;
+  /** Application build version, when available. */
+  version?: string;
   hostname?: string;
   gzip?: boolean;
   maxQueueSize?: number;
@@ -75,7 +77,8 @@ function boundedInteger(value: number, min: number, max: number): number {
   return value;
 }
 const TRACE_ID_INDEX = 'traceId';
-const MAX_INDEXES = 32;
+const MAX_CUSTOM_INDEXES = 31; // The report reserves one of its 32 indexes for traceId.
+const TRUNCATED_EVENT_TYPE = 'sdk.truncated';
 
 function isValidText(value: unknown, limit = 1024): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= limit;
@@ -157,13 +160,11 @@ export class AuditSpan {
   /** Ignore invalid or excess indexes so audit metadata cannot interrupt the caller. */
   index(key: string, value: string | undefined): this {
     if (this.finished) return this;
-    // Keep a slot for the request's trace ID while adding its initial indexes.
-    const limit =
-      key === TRACE_ID_INDEX || this.indexed.has(TRACE_ID_INDEX) ? MAX_INDEXES : MAX_INDEXES - 1;
     if (
+      key === TRACE_ID_INDEX ||
       !isValidText(key, 128) ||
       !isValidText(value) ||
-      (!this.indexed.has(key) && this.indexed.size >= limit)
+      (!this.indexed.has(key) && this.indexed.size >= MAX_CUSTOM_INDEXES)
     ) {
       this.client.diagnostic('invalid_index');
       return this;
@@ -202,6 +203,7 @@ export class AuditSpan {
     let copy: AuditEvent;
     try {
       text(type, 128);
+      if (type === TRUNCATED_EVENT_TYPE) throw new Error('Reserved audit event type');
       if (
         this.count >= this.maxEvents ||
         (!essential && this.regularCount >= this.maxEvents - this.reservedEvents)
@@ -235,7 +237,7 @@ export class AuditSpan {
     const end = Math.max(this.start, epochSeconds(endTimeMs));
     this.finished = true;
     if (this.truncated)
-      this.groups.set('sdk.truncated', [
+      this.groups.set(TRUNCATED_EVENT_TYPE, [
         { droppedEvents: this.truncated, droppedByType: Object.fromEntries(this.droppedByType) },
       ]);
     return this.client.submit({
@@ -243,7 +245,10 @@ export class AuditSpan {
       requestId: this.requestId,
       start: this.start,
       end,
-      indexedKeyValues: [...this.indexed].map(([key, value]) => ({ key, value })),
+      indexedKeyValues: [
+        ...Array.from(this.indexed, ([key, value]) => ({ key, value })),
+        { key: TRACE_ID_INDEX, value: this.requestId },
+      ],
       audits: [...this.groups].map(([type, events]) => ({ type, events })),
     });
   }
@@ -272,7 +277,7 @@ export class AuditClient {
       appId: text(options.appId, 128),
       hostname: text(options.hostname ?? hostname(), 256),
       artifact: text(options.artifact ?? options.appId, 256),
-      version: 'V2_6',
+      version: options.version === undefined || options.version === '' ? '' : text(options.version),
     };
     this.maxQueueSize = boundedInteger(options.maxQueueSize ?? 100, 1, 10000);
     this.maxReportBytes = boundedInteger(options.maxReportBytes ?? 262144, 4096, 1048576);
@@ -290,7 +295,6 @@ export class AuditClient {
       input.startTimeMs,
     );
     for (const [key, value] of Object.entries(input.indexed ?? {})) span.index(key, value);
-    span.index(TRACE_ID_INDEX, span.requestId);
     return span;
   }
   current(): AuditSpan | undefined {

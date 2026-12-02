@@ -8,6 +8,10 @@ integration in Kockpit is being evaluated.
 Reports are sent from a bounded in-memory queue on a best-effort basis.
 Invalid or excess indexed tags are skipped, and an invalid request ID is
 replaced with a generated UUID. Both are reported through `onDiagnostic`.
+Set the client’s `version` option to identify the application build in the
+audit console. The SDK reserves the `traceId` tag for the request ID and the
+`sdk.truncated` event type for its dropped-event summary.
+
 Undefined object fields are omitted from event data, and undefined array
 entries are serialized as `null`.
 

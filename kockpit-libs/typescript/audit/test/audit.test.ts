@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { gunzipSync } from 'node:zlib';
-import { AuditClient, type AuditRecord, type AuditReport } from '../src';
+import {
+  AuditClient,
+  recordIncomingHttp,
+  recordOutgoingHttp,
+  type AuditRecord,
+  type AuditReport,
+} from '../src';
 
 function capture(options: Partial<ConstructorParameters<typeof AuditClient>[0]> = {}) {
   const records: AuditRecord[] = [];
@@ -43,8 +49,8 @@ describe('Kockpit audit stream contract', () => {
     expect(await client.flush()).toBe(true);
     expect(decode(records[0]).indexedKeyValues).toEqual([
       { key: 'kind', value: 'PREVIEW' },
-      { key: 'traceId', value: 'original' },
       { key: 'stage', value: 'READY' },
+      { key: 'traceId', value: 'original' },
     ]);
     expect(onDiagnostic.mock.calls).toEqual(Array.from({ length: 4 }, () => ['invalid_index']));
     await client.close();
@@ -65,6 +71,98 @@ describe('Kockpit audit stream contract', () => {
     expect(onDiagnostic.mock.calls).toEqual([['invalid_index']]);
     await client.close();
   });
+  it('keeps the trace ID consistent across the report, index and incoming HTTP event', async () => {
+    const onDiagnostic = vi.fn();
+    const { client, records } = capture({ onDiagnostic });
+    await client.run(
+      { requestId: 'original', indexed: { traceId: 'initial-override' } },
+      async (span) => {
+        span.index('traceId', 'later-override');
+        expect(
+          recordIncomingHttp(span, {
+            startTimeMs: 1710500000000,
+            endTimeMs: 1710500000035,
+            method: 'PUT',
+            path: '/orders',
+            status: 201,
+            requestBody: '{"item":"demo"}',
+            responseBody: '{"created":true}',
+          }),
+        ).toBe(true);
+      },
+    );
+    expect(await client.flush()).toBe(true);
+    const report = decode(records[0]);
+    expect(report.requestId).toBe('original');
+    expect(report.indexedKeyValues).toEqual([{ key: 'traceId', value: 'original' }]);
+    expect(report.audits).toEqual([
+      {
+        type: 'builtin.web',
+        events: [
+          {
+            startTime: 1710500000000,
+            endTime: 1710500000035,
+            traceId: 'original',
+            filtered: true,
+            httpAuditedRequest: {
+              method: 'PUT',
+              uri: '/orders',
+              params: {},
+              body: '{"item":"demo"}',
+            },
+            httpAuditedResponse: { status: 201, body: '{"created":true}' },
+          },
+        ],
+      },
+    ]);
+    expect(onDiagnostic.mock.calls).toEqual([['invalid_index'], ['invalid_index']]);
+    await client.close();
+  });
+  it('serializes an outgoing HTTP exchange with the consumer payload field', async () => {
+    const { client, records } = capture();
+    await client.run({}, async (span) => {
+      expect(
+        recordOutgoingHttp(span, {
+          startTimeMs: 1710500000000,
+          endTimeMs: 1710500000035,
+          method: 'GET',
+          path: '/inventory',
+          status: 200,
+          responseBody: '{"available":true}',
+        }),
+      ).toBe(true);
+    });
+    expect(await client.flush()).toBe(true);
+    expect(decode(records[0]).audits).toEqual([
+      {
+        type: 'builtin.httpexchanges',
+        events: [
+          {
+            startTime: 1710500000000,
+            endTime: 1710500000035,
+            filtered: true,
+            httpAuditedRequest: { method: 'GET', uri: '/inventory', params: {}, body: null },
+            httpAuditedResponse: { status: 200, payload: '{"available":true}' },
+          },
+        ],
+      },
+    ]);
+    await client.close();
+  });
+  it('reserves the truncation event type for the SDK summary', async () => {
+    const { client, records } = capture();
+    const span = client.start();
+    expect(span.tryEvent('sdk.truncated', { reason: 'application event' })).toBe(false);
+    expect(() => span.eventStrict('sdk.truncated', {})).toThrow('Reserved audit event type');
+    expect(span.tryEvent('pms', { state: 'READY' })).toBe(true);
+    expect(span.finish()).toBe(true);
+    expect(await client.flush()).toBe(true);
+    expect(decode(records[0]).audits).toEqual([
+      { type: 'pms', events: [{ state: 'READY' }] },
+      { type: 'sdk.truncated', events: [{ droppedEvents: 1, droppedByType: { _invalid: 1 } }] },
+    ]);
+    await client.close();
+  });
   it.each([
     { kind: 'empty', requestId: '' },
     { kind: 'oversized', requestId: 'x'.repeat(1025) },
@@ -82,6 +180,7 @@ describe('Kockpit audit stream contract', () => {
     expect(await client.flush()).toBe(true);
     const report = decode(records[0]);
     expect(report.requestId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(report.version).toBe('');
     expect(report.indexedKeyValues).toEqual([{ key: 'traceId', value: report.requestId }]);
     expect(diagnostic).toBe('invalid_request_id');
     await client.close();
@@ -137,7 +236,7 @@ describe('Kockpit audit stream contract', () => {
   it.each([false, true])(
     'serializes the consumer model with epoch seconds, grouped events and gzip=%s',
     async (gzip) => {
-      const { client, records } = capture({ gzip });
+      const { client, records } = capture({ gzip, version: '1.8.2' });
       vi.useFakeTimers();
       try {
         vi.setSystemTime(new Date('2025-06-17T22:06:14.047Z'));
@@ -157,7 +256,7 @@ describe('Kockpit audit stream contract', () => {
           appId: 'studio',
           hostname: 'test-host',
           artifact: 'studio',
-          version: 'V2_6',
+          version: '1.8.2',
           requestId: 'preview-123',
           start: Date.parse('2025-06-17T22:06:14.047Z') / 1000,
           end: Date.parse('2025-06-17T22:06:18.958Z') / 1000,
