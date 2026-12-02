@@ -46,7 +46,7 @@ resource "aws_s3_bucket_public_access_block" "kockpit_manifests" {
 }
 
 module "ecs_app" {
-  source = "git::https://github.com/mahieddine-ichir/kockpit.git//deployments/aws/modules/ecs-app-module?ref=dev"
+  source = "git::https://github.com/kockpit-org/kockpit.git//deployments/aws/modules/ecs-app-module?ref=dev"
 
   application = var.service_name
   env         = var.kockpit_env

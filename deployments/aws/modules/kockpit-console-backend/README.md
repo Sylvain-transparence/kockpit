@@ -30,7 +30,7 @@ without also reconciling it with that layer.
 
 ```hcl
 module "kockpit_backend" {
-  source = "git::https://github.com/mahieddine-ichir/kockpit.git//deployments/aws/modules/kockpit-console-backend?ref=main"
+  source = "git::https://github.com/kockpit-org/kockpit.git//deployments/aws/modules/kockpit-console-backend?ref=main"
 
   # Required infrastructure
   vpc_id                = "vpc-xxxxxxxxx"

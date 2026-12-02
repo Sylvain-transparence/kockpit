@@ -18,7 +18,7 @@ This Terraform module deploys the Kockpit Console web application using Amazon S
 
 ```hcl
 module "kockpit_console" {
-  source = "git::https://github.com/mahieddine-ichir/kockpit.git//deployments/aws/modules/kockpit-console?ref=main"
+  source = "git::https://github.com/kockpit-org/kockpit.git//deployments/aws/modules/kockpit-console?ref=main"
 
   # Basic configuration
   service_name = "kockpit-console"
@@ -37,7 +37,7 @@ module "kockpit_console" {
 
 ```hcl
 module "kockpit_console" {
-  source = "git::https://github.com/mahieddine-ichir/kockpit.git//deployments/aws/modules/kockpit-console?ref=main"
+  source = "git::https://github.com/kockpit-org/kockpit.git//deployments/aws/modules/kockpit-console?ref=main"
 
   service_name        = "kockpit-console"
   bucket_name_prefix  = "my-kockpit-console"
@@ -57,7 +57,7 @@ module "kockpit_console" {
 
 ```hcl
 module "kockpit_console" {
-  source = "git::https://github.com/mahieddine-ichir/kockpit.git//deployments/aws/modules/kockpit-console?ref=main"
+  source = "git::https://github.com/kockpit-org/kockpit.git//deployments/aws/modules/kockpit-console?ref=main"
 
   service_name = "kockpit-console"
 
@@ -79,7 +79,7 @@ module "kockpit_console" {
 
 ```hcl
 module "kockpit_console" {
-  source = "git::https://github.com/mahieddine-ichir/kockpit.git//deployments/aws/modules/kockpit-console?ref=main"
+  source = "git::https://github.com/kockpit-org/kockpit.git//deployments/aws/modules/kockpit-console?ref=main"
 
   service_name = "kockpit-console"
   auto_deploy  = false  # Skip automatic download and deployment
@@ -124,7 +124,7 @@ module "kockpit_console" {
 | create_certificate | Whether to create an ACM certificate for custom domains | `bool` | `true` | no |
 | backend_alb_domain | Domain name of the backend ALB for API proxy | `string` | `null` | no |
 | console_ui_version | Version tag for cache busting when updating the UI | `string` | `"latest"` | no |
-| console_ui_download_url | URL to download the console UI distribution zip | `string` | `"https://github.com/mahieddine-ichir/kockpit/releases/download/console-ui-dev-latest/console-ui-dist.zip"` | no |
+| console_ui_download_url | URL to download the console UI distribution zip | `string` | `"https://github.com/kockpit-org/kockpit/releases/download/console-ui-dev-latest/console-ui-dist.zip"` | no |
 | auto_deploy | Whether to automatically download and deploy the console UI | `bool` | `true` | no |
 | tags | Tags to apply to all resources | `map(string)` | `{"Environment": "production", "Project": "kockpit", "ManagedBy": "terraform"}` | no |
 
@@ -176,7 +176,7 @@ If you set `auto_deploy = false`, you can manually upload files to the S3 bucket
 
 ```bash
 # Download and extract the console UI
-curl -L -o console-ui-dist.zip https://github.com/mahieddine-ichir/kockpit/releases/download/console-ui-dev-latest/console-ui-dist.zip
+curl -L -o console-ui-dist.zip https://github.com/kockpit-org/kockpit/releases/download/console-ui-dev-latest/console-ui-dist.zip
 unzip console-ui-dist.zip
 
 # Upload to S3 (files are at root level, not in a dist/ subdirectory)

@@ -97,14 +97,14 @@ variable "console_ui_version" {
 variable "console_ui_download_url" {
   description = "URL to download the console UI distribution zip"
   type        = string
-  default     = "https://github.com/mahieddine-ichir/kockpit/releases/download/console-ui-dev-latest/console-ui-dist.zip"
+  default     = "https://github.com/kockpit-org/kockpit/releases/download/console-ui-dev-latest/console-ui-dist.zip"
 }
 
 # Lambda Auth Configuration
 variable "lambda_auth_zip_url" {
   description = "URL to download the pre-built lambda-auth zip (node_modules + lambda-auth.js)"
   type        = string
-  default     = "https://github.com/mahieddine-ichir/kockpit/releases/download/lambda-auth-dev-latest/lambda-auth.zip"
+  default     = "https://github.com/kockpit-org/kockpit/releases/download/lambda-auth-dev-latest/lambda-auth.zip"
 }
 
 variable "lambda_auth_redeploy_token" {

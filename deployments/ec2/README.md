@@ -66,7 +66,7 @@ they resolve: Let's Encrypt checks them over HTTP when issuing the certificates.
 
 ```bash
 ssh ubuntu@<elastic-ip>
-git clone https://github.com/mahieddine-ichir/kockpit.git && cd kockpit
+git clone https://github.com/kockpit-org/kockpit.git && cd kockpit
 sudo ./deployments/ec2/bootstrap.sh console.kockpit.example.com ingest.kockpit.example.com you@example.com
 ```
 
