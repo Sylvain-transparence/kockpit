@@ -25,6 +25,88 @@ function decode(record: AuditRecord): AuditReport {
 }
 
 describe('Kockpit audit stream contract', () => {
+  it('discards invalid tags at start and inside the business call', async () => {
+    const onDiagnostic = vi.fn();
+    const { client, records } = capture({ onDiagnostic });
+    await expect(
+      client.run(
+        {
+          requestId: 'original',
+          indexed: { '': 'empty key', optional: undefined, user: '', kind: 'PREVIEW' },
+        },
+        async (span) => {
+          span.index('oversized', 'x'.repeat(1025)).index('stage', 'READY');
+          return 42;
+        },
+      ),
+    ).resolves.toBe(42);
+    expect(await client.flush()).toBe(true);
+    expect(decode(records[0]).indexedKeyValues).toEqual([
+      { key: 'kind', value: 'PREVIEW' },
+      { key: 'traceId', value: 'original' },
+      { key: 'stage', value: 'READY' },
+    ]);
+    expect(onDiagnostic.mock.calls).toEqual(Array.from({ length: 4 }, () => ['invalid_index']));
+    await client.close();
+  });
+  it('keeps the trace ID when too many tags are supplied', async () => {
+    const onDiagnostic = vi.fn();
+    const { client, records } = capture({ onDiagnostic });
+    const tags = Array.from({ length: 32 }, (_, i) => ({ key: `tag-${i}`, value: 'valid' }));
+    const indexed = Object.fromEntries(tags.map(({ key, value }) => [key, value]));
+    await expect(
+      client.run({ requestId: 'original', indexed }, async () => 'done'),
+    ).resolves.toBe('done');
+    expect(await client.flush()).toBe(true);
+    expect(decode(records[0]).indexedKeyValues).toEqual([
+      ...tags.slice(0, 31),
+      { key: 'traceId', value: 'original' },
+    ]);
+    expect(onDiagnostic.mock.calls).toEqual([['invalid_index']]);
+    await client.close();
+  });
+  it.each([
+    { kind: 'empty', requestId: '' },
+    { kind: 'oversized', requestId: 'x'.repeat(1025) },
+  ])('replaces an $kind request ID without interrupting the business call', async ({ requestId }) => {
+    let diagnostic: string | undefined;
+    const { client, records } = capture({
+      onDiagnostic: (code) => {
+        diagnostic = code;
+        throw new Error('callback');
+      },
+    });
+    const work = vi.fn(async () => 42);
+    await expect(client.run({ requestId }, work)).resolves.toBe(42);
+    expect(work).toHaveBeenCalledOnce();
+    expect(await client.flush()).toBe(true);
+    const report = decode(records[0]);
+    expect(report.requestId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(report.indexedKeyValues).toEqual([{ key: 'traceId', value: report.requestId }]);
+    expect(diagnostic).toBe('invalid_request_id');
+    await client.close();
+  });
+  it('omits undefined object fields without dropping the event', async () => {
+    const { client, records } = capture();
+    await client.run({}, async (span) => {
+      const missing = Object.fromEntries(
+        Array.from({ length: 32 }, (_, i) => [`missing-${i}`, undefined] as const),
+      );
+      expect(
+        span.tryEvent('pms', {
+          ...missing,
+          status: 'READY',
+          nested: { ok: true, reason: undefined },
+          items: ['ready', undefined, { note: undefined }],
+        }),
+      ).toBe(true);
+    });
+    expect(await client.flush()).toBe(true);
+    expect(decode(records[0]).audits).toEqual([
+      { type: 'pms', events: [{ status: 'READY', nested: { ok: true }, items: ['ready', null, {}] }] },
+    ]);
+    await client.close();
+  });
   it('drops invalid event metadata without changing the business result', async () => {
     const { client, records } = capture();
     await expect(

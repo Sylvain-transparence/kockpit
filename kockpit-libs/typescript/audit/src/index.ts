@@ -1,11 +1,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { gzipSync } from 'node:zlib';
 
 export type AuditValue =
-  string | number | boolean | null | AuditValue[] | { [key: string]: AuditValue };
-export type AuditEvent = Record<string, AuditValue>;
+  | string
+  | number
+  | boolean
+  | null
+  | (AuditValue | undefined)[]
+  | { [key: string]: AuditValue | undefined };
+export type AuditEvent = Record<string, AuditValue | undefined>;
 export interface AuditReport {
   id: string;
   domain: string;
@@ -27,15 +32,6 @@ export interface AuditRecord {
   key: string;
   value: Buffer;
 }
-export interface AuditOutbox {
-  bind(destination: string): void;
-  append(record: AuditRecord): boolean;
-  next(now: number): AuditRecord | undefined;
-  acknowledge(id: string): void;
-  defer(id: string, now: number, baseMs: number): number;
-  stats(): { pending: number; bytes: number };
-  close(): void;
-}
 export interface AuditTransport {
   send(record: AuditRecord): Promise<void>;
   close?(): Promise<void>;
@@ -45,10 +41,6 @@ export interface AuditClientOptions {
   env: string;
   appId: string;
   transport: AuditTransport;
-  outbox?: AuditOutbox;
-  /** Stable transport destination, required when an outbox is configured. */
-  outboxDestination?: string;
-  retryIntervalMs?: number;
   artifact?: string;
   hostname?: string;
   gzip?: boolean;
@@ -56,12 +48,17 @@ export interface AuditClientOptions {
   maxReportBytes?: number;
   maxEvents?: number;
   onDiagnostic?: (
-    code: 'queue_full' | 'report_rejected' | 'transport_failed' | 'outbox_full' | 'outbox_failed',
+    code:
+      | 'queue_full'
+      | 'report_rejected'
+      | 'transport_failed'
+      | 'invalid_request_id'
+      | 'invalid_index',
   ) => void;
 }
 export interface AuditStart {
   requestId?: string;
-  indexed?: Record<string, string>;
+  indexed?: Record<string, string | undefined>;
   /** Optional original start, in epoch milliseconds, for an already completed operation. */
   startTimeMs?: number;
 }
@@ -77,9 +74,14 @@ function boundedInteger(value: number, min: number, max: number): number {
     throw new Error('Invalid audit limit');
   return value;
 }
+const TRACE_ID_INDEX = 'traceId';
+const MAX_INDEXES = 32;
+
+function isValidText(value: unknown, limit = 1024): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= limit;
+}
 function text(value: string, limit = 1024): string {
-  if (typeof value !== 'string' || !value.length || value.length > limit)
-    throw new Error('Invalid audit text');
+  if (!isValidText(value, limit)) throw new Error('Invalid audit text');
   return value;
 }
 function eventCopy(event: AuditEvent): AuditEvent {
@@ -87,7 +89,7 @@ function eventCopy(event: AuditEvent): AuditEvent {
     throw new Error('Audit events must be JSON objects');
   let nodes = 0,
     bytes = 0;
-  const visit = (value: AuditValue, depth: number): AuditValue => {
+  const visit = (value: AuditValue | undefined, depth: number): AuditValue => {
     if (++nodes > 4096 || depth > 10) throw new Error('Audit structure too large');
     if (typeof value === 'string') {
       if (value.length > 32768) throw new Error('Audit value too long');
@@ -96,14 +98,14 @@ function eventCopy(event: AuditEvent): AuditEvent {
       if (!Number.isFinite(value)) throw new Error('Invalid audit number');
     } else if (Array.isArray(value)) {
       if (value.length > 100) throw new Error('Too many audit array items');
-      return value.map((item) => visit(item, depth + 1));
+      return value.map((item) => visit(item ?? null, depth + 1));
     } else if (value && typeof value === 'object') {
       if (
         Object.getPrototypeOf(value) !== Object.prototype &&
         Object.getPrototypeOf(value) !== null
       )
         throw new Error('Audit objects must be plain JSON');
-      const entries = Object.entries(value);
+      const entries = Object.entries(value).filter(([, item]) => item !== undefined);
       if (entries.length > 32) throw new Error('Too many audit event fields');
       return Object.fromEntries(
         entries.map(([key, item]) => {
@@ -152,12 +154,20 @@ export class AuditSpan {
     if (!this.finished) this.startedAt = Math.min(this.startedAt, epochSeconds(startTimeMs));
     return this;
   }
-  index(key: string, value: string): this {
+  /** Ignore invalid or excess indexes so audit metadata cannot interrupt the caller. */
+  index(key: string, value: string | undefined): this {
     if (this.finished) return this;
-    text(key, 128);
-    text(value);
-    if (!this.indexed.has(key) && this.indexed.size >= 32)
-      throw new Error('Too many audit indexes');
+    // Keep a slot for the request's trace ID while adding its initial indexes.
+    const limit =
+      key === TRACE_ID_INDEX || this.indexed.has(TRACE_ID_INDEX) ? MAX_INDEXES : MAX_INDEXES - 1;
+    if (
+      !isValidText(key, 128) ||
+      !isValidText(value) ||
+      (!this.indexed.has(key) && this.indexed.size >= limit)
+    ) {
+      this.client.diagnostic('invalid_index');
+      return this;
+    }
     this.indexed.set(key, value);
     return this;
   }
@@ -241,7 +251,6 @@ export class AuditSpan {
 
 /** Bounded, best-effort exporter. It never retries business operations. */
 export class AuditClient {
-  private static readonly ownedOutboxes = new WeakSet<AuditOutbox>();
   private readonly context = new AsyncLocalStorage<AuditSpan>();
   private readonly queue: AuditRecord[] = [];
   private readonly identity: Pick<
@@ -253,12 +262,6 @@ export class AuditClient {
   private readonly maxEvents: number;
   private worker?: Promise<void>;
   private inFlight = false;
-  private retryTimer?: ReturnType<typeof setTimeout>;
-  private readonly retryIntervalMs: number;
-  private blockedUntil = 0;
-  private stopping = false;
-  private outboxClosed = false;
-  private durableStats = { pending: 0, bytes: 0 };
   private accepting = true;
   private closing?: Promise<void>;
   private counters = { accepted: 0, sent: 0, failed: 0, dropped: 0 };
@@ -274,43 +277,20 @@ export class AuditClient {
     this.maxQueueSize = boundedInteger(options.maxQueueSize ?? 100, 1, 10000);
     this.maxReportBytes = boundedInteger(options.maxReportBytes ?? 262144, 4096, 1048576);
     this.maxEvents = boundedInteger(options.maxEvents ?? 1000, 1, 10000);
-    this.retryIntervalMs = boundedInteger(options.retryIntervalMs ?? 1000, 10, 30000);
-    if (options.outbox) {
-      if (AuditClient.ownedOutboxes.has(options.outbox))
-        throw new Error('Audit outbox is already in use');
-      try {
-        const destination = text(options.outboxDestination ?? '');
-        options.outbox.bind(
-          createHash('sha256')
-            .update(
-              JSON.stringify([
-                this.identity.domain,
-                this.identity.env,
-                this.identity.appId,
-                destination,
-              ]),
-            )
-            .digest('hex'),
-        );
-        this.durableStats = options.outbox.stats();
-      } catch (error) {
-        options.outbox.close();
-        throw error;
-      }
-      AuditClient.ownedOutboxes.add(options.outbox);
-      this.schedule(); // Replay persisted records without waiting for a new audit.
-    }
   }
   start(input: AuditStart = {}): AuditSpan {
+    const { requestId } = input;
+    const validRequestId = isValidText(requestId);
+    if (requestId !== undefined && !validRequestId) this.diagnostic('invalid_request_id');
     const span = new AuditSpan(
       this,
-      text(input.requestId ?? randomUUID()),
+      validRequestId ? requestId : randomUUID(),
       this.maxEvents,
       this.maxReportBytes,
       input.startTimeMs,
     );
     for (const [key, value] of Object.entries(input.indexed ?? {})) span.index(key, value);
-    span.index('traceId', span.requestId);
+    span.index(TRACE_ID_INDEX, span.requestId);
     return span;
   }
   current(): AuditSpan | undefined {
@@ -334,18 +314,10 @@ export class AuditClient {
     });
   }
   stats() {
-    if (this.options.outbox) {
-      if (!this.outboxClosed) this.durableStats = this.options.outbox.stats();
-      return {
-        ...this.counters,
-        pending: this.durableStats.pending,
-        durable: true,
-        outboxBytes: this.durableStats.bytes,
-      };
-    }
     return { ...this.counters, pending: this.queue.length + (this.inFlight ? 1 : 0) };
   }
-  private diagnostic(code: Parameters<NonNullable<AuditClientOptions['onDiagnostic']>>[0]) {
+  /** @internal Report an audit issue without interrupting the caller. */
+  diagnostic(code: Parameters<NonNullable<AuditClientOptions['onDiagnostic']>>[0]) {
     try {
       void Promise.resolve(this.options.onDiagnostic?.(code)).catch(() => {});
     } catch {
@@ -354,10 +326,7 @@ export class AuditClient {
   }
   /** Internal submission used by AuditSpan. */
   submit(report: Omit<AuditReport, keyof AuditClient['identity']>): boolean {
-    if (
-      !this.accepting ||
-      (!this.options.outbox && this.queue.length + (this.inFlight ? 1 : 0) >= this.maxQueueSize)
-    ) {
+    if (!this.accepting || this.queue.length + (this.inFlight ? 1 : 0) >= this.maxQueueSize) {
       this.counters.dropped++;
       this.diagnostic('queue_full');
       return false;
@@ -370,19 +339,7 @@ export class AuditClient {
         key: `${this.identity.domain}-${this.identity.env}-${this.identity.appId}`,
         value: this.options.gzip ? gzipSync(json) : json,
       };
-      if (this.options.outbox) {
-        try {
-          if (!this.options.outbox.append(record)) {
-            this.counters.dropped++;
-            this.diagnostic('outbox_full');
-            return false;
-          }
-        } catch {
-          this.counters.dropped++;
-          this.diagnostic('outbox_failed');
-          return false;
-        }
-      } else this.queue.push(record);
+      this.queue.push(record);
       this.counters.accepted++;
       this.schedule();
       return true;
@@ -393,66 +350,15 @@ export class AuditClient {
     }
   }
   private schedule() {
-    if (this.worker || this.stopping) return;
-    if (this.options.outbox && Date.now() < this.blockedUntil) {
-      this.retryLater();
-      return;
-    }
-    clearTimeout(this.retryTimer);
-    this.retryTimer = undefined;
+    if (this.worker) return;
     // Start outside the business call stack, including synchronous transport failures.
     this.worker = Promise.resolve()
-      .then(() => (this.options.outbox ? this.drainOutbox() : this.drain()))
-      .catch(() => {
-        this.diagnostic('outbox_failed');
-      })
+      .then(() => this.drain())
       .finally(() => {
         this.worker = undefined;
         // Submission can happen between drain resolving and this finally callback.
-        if (this.options.outbox) {
-          if (!this.stopping) {
-            try {
-              if (this.options.outbox.stats().pending) this.retryLater();
-            } catch {
-              this.diagnostic('outbox_failed');
-              this.retryLater();
-            }
-          }
-        } else if (this.queue.length) this.schedule();
+        if (this.queue.length) this.schedule();
       });
-  }
-  private retryLater() {
-    if (this.stopping || this.retryTimer) return;
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = undefined;
-      this.schedule();
-    }, this.retryIntervalMs);
-    this.retryTimer.unref();
-  }
-  private async drainOutbox() {
-    const outbox = this.options.outbox!;
-    while (!this.stopping) {
-      const record = outbox.next(Date.now());
-      if (!record) return;
-      try {
-        await this.options.transport.send(record);
-      } catch {
-        this.counters.failed++;
-        this.diagnostic('transport_failed');
-        this.blockedUntil = outbox.defer(record.id, Date.now(), this.retryIntervalMs);
-        return;
-      }
-      // A crash before local acknowledgement can replay this same ID.
-      try {
-        outbox.acknowledge(record.id);
-        this.counters.sent++;
-      } catch {
-        this.counters.failed++;
-        this.diagnostic('outbox_failed');
-        this.blockedUntil = outbox.defer(record.id, Date.now(), this.retryIntervalMs);
-        return;
-      }
-    }
   }
   private async drain() {
     let record: AuditRecord | undefined;
@@ -487,18 +393,7 @@ export class AuditClient {
     }
   }
   async flush(timeoutMs = 5000): Promise<boolean> {
-    if (!this.options.outbox) return this.within(this.waitAll(), timeoutMs);
-    boundedInteger(timeoutMs, 1, 60000);
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (this.stats().pending === 0) return true;
-      if (this.stopping) return false;
-      this.schedule();
-      await new Promise<void>((resolve) =>
-        setTimeout(resolve, Math.min(25, deadline - Date.now())),
-      );
-    }
-    return this.stats().pending === 0;
+    return this.within(this.waitAll(), timeoutMs);
   }
   private async waitAll() {
     while (this.worker) await this.worker;
@@ -506,23 +401,6 @@ export class AuditClient {
   /** A timeout does not cancel an in-flight transport call; configure transport timeouts too. */
   async close(timeoutMs = 5000): Promise<boolean> {
     this.accepting = false;
-    if (this.options.outbox) {
-      this.stopping = true;
-      clearTimeout(this.retryTimer);
-      this.retryTimer = undefined;
-      this.closing ??= (async () => {
-        await this.waitAll();
-        try {
-          await this.options.transport.close?.();
-        } finally {
-          this.durableStats = this.options.outbox!.stats();
-          this.options.outbox!.close();
-          this.outboxClosed = true;
-          AuditClient.ownedOutboxes.delete(this.options.outbox!);
-        }
-      })();
-      return this.within(this.closing, timeoutMs);
-    }
     this.closing ??= (async () => {
       await this.waitAll();
       await this.options.transport.close?.();
