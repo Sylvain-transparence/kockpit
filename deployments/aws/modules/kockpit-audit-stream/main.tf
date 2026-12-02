@@ -20,7 +20,7 @@ data "aws_ecs_cluster" "main" {
 data "aws_caller_identity" "current" {}
 
 module "ecs_app" {
-  source = "git::https://github.com/mahieddine-ichir/kockpit.git//deployments/aws/modules/ecs-app-module?ref=dev"
+  source = "git::https://github.com/kockpit-org/kockpit.git//deployments/aws/modules/ecs-app-module?ref=dev"
 
   application = var.service_name
   env         = var.kockpit_env

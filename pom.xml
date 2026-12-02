@@ -13,7 +13,7 @@
 	<packaging>pom</packaging>
 	<name>__ Kockpit</name>
 	<description>Kockpit Engineering Platform</description>
-	<url>https://github.com/mahieddine-ichir/kockpit</url>
+	<url>https://github.com/kockpit-org/kockpit</url>
 
 	<licenses>
 		<license>
@@ -28,20 +28,20 @@
 			<id>mahieddine-ichir</id>
 			<name>Mahieddine Ichir</name>
 			<email>mahieddine.ichir@gmail.com</email>
-			<url>https://github.com/mahieddine-ichir/kockpit</url>
+			<url>https://github.com/kockpit-org/kockpit</url>
 		</developer>
 		<developer>
 			<id>cyril-joui</id>
 			<name>Cyril Joui</name>
 			<email>cyril@kisstech.fr</email>
-			<url>https://github.com/mahieddine-ichir/kockpit</url>
+			<url>https://github.com/kockpit-org/kockpit</url>
 		</developer>
 	</developers>
 
 	<scm>
-		<connection>scm:git:https://github.com/mahieddine-ichir/kockpit.git</connection>
-		<developerConnection>scm:git:ssh://git@github.com/mahieddine-ichir/kockpit.git</developerConnection>
-		<url>https://github.com/mahieddine-ichir/kockpit</url>
+		<connection>scm:git:https://github.com/kockpit-org/kockpit.git</connection>
+		<developerConnection>scm:git:ssh://git@github.com/kockpit-org/kockpit.git</developerConnection>
+		<url>https://github.com/kockpit-org/kockpit</url>
 		<tag>kockpit-1.0.1-beta</tag>
 	</scm>
 

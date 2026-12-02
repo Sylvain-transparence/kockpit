@@ -151,7 +151,7 @@ variable "console_ui_version" {
 variable "console_ui_download_url" {
   description = "URL to download console UI distribution (AWS version with /backend API prefix)"
   type        = string
-  default     = "https://github.com/mahieddine-ichir/kockpit/releases/download/console-ui-dev-latest/console-ui-aws-dist.zip"
+  default     = "https://github.com/kockpit-org/kockpit/releases/download/console-ui-dev-latest/console-ui-aws-dist.zip"
 }
 
 # Route 53 DNS Configuration
