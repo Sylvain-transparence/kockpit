@@ -8,6 +8,9 @@ integration in Kockpit is being evaluated.
 Reports are sent from a bounded in-memory queue on a best-effort basis.
 Invalid or excess indexed tags are skipped, and an invalid request ID is
 replaced with a generated UUID. Both are reported through `onDiagnostic`.
+If the serialized report exceeds its byte limit, the SDK drops the most
+recently added custom keys first to keep its events and trace ID. It reports this through
+`index_budget_exceeded` when the report fits after trimming.
 Set the client’s `version` option to identify the application build in the
 audit console. The SDK reserves the `traceId` tag for the request ID and the
 `sdk.truncated` event type for its dropped-event summary.

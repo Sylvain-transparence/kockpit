@@ -277,6 +277,152 @@ describe('Kockpit audit stream contract', () => {
 });
 
 describe('Bounded asynchronous export', () => {
+  it('exports queued reports and transport diagnostics outside the audit span', async () => {
+    let enteredFirstSend!: () => void;
+    let releaseFirstSend!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      enteredFirstSend = resolve;
+    });
+    const firstBlocked = new Promise<void>((resolve) => {
+      releaseFirstSend = resolve;
+    });
+    const seen: Array<[string, string | undefined]> = [];
+    const diagnosticContexts: Array<string | undefined> = [];
+    const { client } = capture({
+      transport: {
+        async send(record) {
+          const { requestId } = decode(record);
+          seen.push([requestId, client.current()?.requestId]);
+          if (requestId === 'first') {
+            enteredFirstSend();
+            await firstBlocked;
+          } else {
+            throw new Error('test transport error');
+          }
+        },
+      },
+      onDiagnostic(code) {
+        if (code === 'transport_failed') diagnosticContexts.push(client.current()?.requestId);
+      },
+    });
+
+    await client.run({ requestId: 'first' }, async () => {
+      expect(client.current()?.requestId).toBe('first');
+    });
+    try {
+      await firstStarted;
+      await client.run({ requestId: 'second' }, async () => {
+        expect(client.current()?.requestId).toBe('second');
+      });
+    } finally {
+      releaseFirstSend();
+    }
+    expect(await client.flush()).toBe(true);
+    expect(seen).toEqual([['first', undefined], ['second', undefined]]);
+    expect(diagnosticContexts).toEqual([undefined]);
+    await client.close();
+  });
+  it('snapshots array items without preserving caller-provided serialization hooks', async () => {
+    class CustomArray extends Array<string> {
+      toJSON() {
+        throw new Error('custom array serializer');
+      }
+    }
+    const { client, records } = capture();
+    await expect(
+      client.run({}, async (span) => {
+        expect(span.tryEvent('pms', { items: new CustomArray('first', 'second') })).toBe(true);
+        return 42;
+      }),
+    ).resolves.toBe(42);
+    expect(await client.flush()).toBe(true);
+    expect(decode(records[0]).audits).toEqual([
+      { type: 'pms', events: [{ items: ['first', 'second'] }] },
+    ]);
+    await client.close();
+  });
+  it('trims excess tag bytes while keeping events and the trace ID', async () => {
+    const onDiagnostic = vi.fn();
+    const { client, records } = capture({ maxReportBytes: 4096, onDiagnostic });
+    const earlierTags = {
+      a: 'x'.repeat(1000),
+      b: 'é'.repeat(300) + '"'.repeat(200),
+      c: 'x'.repeat(1000),
+    };
+    const span = client.start({
+      requestId: 'trim-check',
+      indexed: { ...earlierTags, d: 'x'.repeat(1000), e: 'x'.repeat(1000) },
+    });
+    expect(span.tryEvent('pms', { state: 'READY' }, true)).toBe(true);
+    expect(span.finish()).toBe(true);
+    expect(await client.flush()).toBe(true);
+    expect(records[0].value.byteLength).toBeLessThanOrEqual(4096);
+    expect(decode(records[0])).toMatchObject({
+      requestId: 'trim-check',
+      indexedKeyValues: [
+        ...Object.entries(earlierTags).map(([key, value]) => ({ key, value })),
+        { key: 'traceId', value: 'trim-check' },
+      ],
+      audits: [{ type: 'pms', events: [{ state: 'READY' }] }],
+    });
+    expect(onDiagnostic.mock.calls).toEqual([['index_budget_exceeded']]);
+    await client.close();
+  });
+  it('still rejects reports whose required data alone exceeds the byte limit', async () => {
+    const onDiagnostic = vi.fn();
+    const { client, records } = capture({ maxReportBytes: 4096, onDiagnostic });
+    const span = client.start({ requestId: '"'.repeat(1024), indexed: { optional: 'tag' } });
+    expect(span.finish()).toBe(false);
+    expect(await client.flush()).toBe(true);
+    expect(records).toHaveLength(0);
+    expect(onDiagnostic.mock.calls).toEqual([['report_rejected']]);
+    await client.close();
+  });
+  it('validates close timeouts before changing the client or transport state', async () => {
+    const send = vi.fn(async () => {});
+    const close = vi.fn(async () => {});
+    const onDiagnostic = vi.fn();
+    const { client } = capture({ transport: { send, close }, onDiagnostic });
+    const running = client.start();
+    await expect(client.close(0)).rejects.toThrow('Invalid audit limit');
+    expect(close).not.toHaveBeenCalled();
+    expect(running.finish()).toBe(true);
+    expect(await client.close()).toBe(true);
+    expect(close).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+    expect(client.start().finish()).toBe(false);
+    expect(onDiagnostic.mock.calls).toEqual([['client_closed']]);
+  });
+  it('uses the client identity for both the partition key and the serialized report', async () => {
+    const { client, records } = capture();
+    const report: AuditReport = {
+      id: 'report-id',
+      domain: 'other-domain',
+      env: 'other-env',
+      appId: 'other-app',
+      hostname: 'other-host',
+      version: 'other-version',
+      artifact: 'other-artifact',
+      requestId: 'request-id',
+      start: 10,
+      end: 11,
+      indexedKeyValues: [],
+      audits: [],
+    };
+    expect(client.submit(report)).toBe(true);
+    expect(await client.flush()).toBe(true);
+    expect(records[0].key).toBe('pms-test-studio');
+    expect(decode(records[0])).toEqual({
+      ...report,
+      domain: 'pms',
+      env: 'test',
+      appId: 'studio',
+      hostname: 'test-host',
+      version: '',
+      artifact: 'studio',
+    });
+    await client.close();
+  });
   it('snapshots nested HTTP data independently from later mutations', async () => {
     const { client, records } = capture();
     const event = {

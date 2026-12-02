@@ -52,10 +52,12 @@ export interface AuditClientOptions {
   onDiagnostic?: (
     code:
       | 'queue_full'
+      | 'client_closed'
       | 'report_rejected'
       | 'transport_failed'
       | 'invalid_request_id'
-      | 'invalid_index',
+      | 'invalid_index'
+      | 'index_budget_exceeded',
   ) => void;
 }
 export interface AuditStart {
@@ -101,7 +103,7 @@ function eventCopy(event: AuditEvent): AuditEvent {
       if (!Number.isFinite(value)) throw new Error('Invalid audit number');
     } else if (Array.isArray(value)) {
       if (value.length > 100) throw new Error('Too many audit array items');
-      return value.map((item) => visit(item ?? null, depth + 1));
+      return Array.from({ length: value.length }, (_, i) => visit(value[i] ?? null, depth + 1));
     } else if (value && typeof value === 'object') {
       if (
         Object.getPrototypeOf(value) !== Object.prototype &&
@@ -201,6 +203,7 @@ export class AuditSpan {
   private addEvent(type: string, event: AuditEvent, essential: boolean, strict: boolean): boolean {
     if (this.finished) return false;
     let copy: AuditEvent;
+    let size: number;
     try {
       text(type, 128);
       if (type === TRUNCATED_EVENT_TYPE) throw new Error('Reserved audit event type');
@@ -210,11 +213,11 @@ export class AuditSpan {
       )
         return this.drop(type);
       copy = eventCopy(event);
+      size = Buffer.byteLength(JSON.stringify(copy)) + Buffer.byteLength(type) + 64;
     } catch (error) {
       if (strict) throw error;
       return this.drop('_invalid');
     }
-    const size = Buffer.byteLength(JSON.stringify(copy)) + Buffer.byteLength(type) + 64;
     if (
       this.bytes + size > this.maxBytes / 2 ||
       (!essential && this.regularBytes + size > this.maxBytes / 2 - this.reservedBytes)
@@ -332,20 +335,29 @@ export class AuditClient {
   submit(report: Omit<AuditReport, keyof AuditClient['identity']>): boolean {
     if (!this.accepting || this.queue.length + (this.inFlight ? 1 : 0) >= this.maxQueueSize) {
       this.counters.dropped++;
-      this.diagnostic('queue_full');
+      this.diagnostic(this.accepting ? 'queue_full' : 'client_closed');
       return false;
     }
     try {
-      const json = Buffer.from(JSON.stringify({ ...this.identity, ...report }));
-      if (json.length > this.maxReportBytes) throw new Error('Report too large');
+      const { id, requestId, start, end, indexedKeyValues, audits } = report;
+      const { json, indexesDropped } = this.encodeReport({
+        ...this.identity,
+        id,
+        requestId,
+        start,
+        end,
+        indexedKeyValues,
+        audits,
+      });
       const record: AuditRecord = {
-        id: report.id,
+        id,
         key: `${this.identity.domain}-${this.identity.env}-${this.identity.appId}`,
         value: this.options.gzip ? gzipSync(json) : json,
       };
       this.queue.push(record);
       this.counters.accepted++;
       this.schedule();
+      if (indexesDropped) this.diagnostic('index_budget_exceeded');
       return true;
     } catch {
       this.counters.dropped++;
@@ -353,16 +365,37 @@ export class AuditClient {
       return false;
     }
   }
+  private encodeReport(report: AuditReport): { json: Buffer; indexesDropped: boolean } {
+    let json = Buffer.from(JSON.stringify(report));
+    if (json.length <= this.maxReportBytes) return { json, indexesDropped: false };
+
+    const indexes = [...report.indexedKeyValues];
+    let remainingBytes = json.length;
+    // Keep the trace and earlier caller tags. Removing a tag also removes one comma
+    // unless it was the only element of the JSON array.
+    for (let i = indexes.length - 1; i >= 0 && remainingBytes > this.maxReportBytes; i--) {
+      const tag = indexes[i];
+      if (tag.key === TRACE_ID_INDEX) continue;
+      remainingBytes -= Buffer.byteLength(JSON.stringify(tag)) + (indexes.length > 1 ? 1 : 0);
+      indexes.splice(i, 1);
+    }
+    if (remainingBytes > this.maxReportBytes) throw new Error('Report too large');
+    json = Buffer.from(JSON.stringify({ ...report, indexedKeyValues: indexes }));
+    if (json.length > this.maxReportBytes) throw new Error('Report too large');
+    return { json, indexesDropped: true };
+  }
   private schedule() {
     if (this.worker) return;
-    // Start outside the business call stack, including synchronous transport failures.
-    this.worker = Promise.resolve()
-      .then(() => this.drain())
-      .finally(() => {
-        this.worker = undefined;
-        // Submission can happen between drain resolving and this finally callback.
-        if (this.queue.length) this.schedule();
-      });
+    // The same worker can export reports submitted by different requests.
+    this.worker = this.context.exit(() =>
+      Promise.resolve()
+        .then(() => this.drain())
+        .finally(() => {
+          this.worker = undefined;
+          // Submission can happen between drain resolving and this finally callback.
+          if (this.queue.length) this.schedule();
+        }),
+    );
   }
   private async drain() {
     let record: AuditRecord | undefined;
@@ -380,7 +413,6 @@ export class AuditClient {
     }
   }
   private async within(task: Promise<unknown>, timeoutMs: number): Promise<boolean> {
-    boundedInteger(timeoutMs, 1, 60000);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
@@ -397,6 +429,7 @@ export class AuditClient {
     }
   }
   async flush(timeoutMs = 5000): Promise<boolean> {
+    boundedInteger(timeoutMs, 1, 60000);
     return this.within(this.waitAll(), timeoutMs);
   }
   private async waitAll() {
@@ -404,11 +437,12 @@ export class AuditClient {
   }
   /** A timeout does not cancel an in-flight transport call; configure transport timeouts too. */
   async close(timeoutMs = 5000): Promise<boolean> {
+    boundedInteger(timeoutMs, 1, 60000);
     this.accepting = false;
-    this.closing ??= (async () => {
+    this.closing ??= this.context.exit(async () => {
       await this.waitAll();
       await this.options.transport.close?.();
-    })();
+    });
     return this.within(this.closing, timeoutMs);
   }
 }
