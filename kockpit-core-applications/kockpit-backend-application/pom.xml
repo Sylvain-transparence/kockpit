@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>org.kockpit</groupId>
-        <artifactId>kockpit-core-applications</artifactId><version>1.2.0-SNAPSHOT</version>
+        <artifactId>kockpit-core-applications</artifactId><version>1.2.1-SNAPSHOT</version>
     </parent>
     <artifactId>kockpit-backend-application</artifactId>
     <name>Kockpit Backend Application</name>
@@ -48,73 +48,73 @@
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-backend-authentication-basic</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <!-- or local accounts in PostgreSQL (kockpit.security.local.enabled), inert otherwise -->
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-backend-authentication-local</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <!-- with local accounts: self-service tenants and API keys -->
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-backend-tenants</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <!-- Opensearch services -->
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-backend-service-search-opensearch</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-backend-service-dashboard</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <!-- manifest -->
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-features-manifest-service</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-features-manifest-service-backend</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <!-- backend services -->
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-backend-service-search-api</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-features-featureflipping-service-backend</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-features-heartbeat-service-backend</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-features-dynaconfig-service-backend</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-features-cache-service-backend</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <!-- Application features -->
         <dependency>
             <groupId>org.kockpit</groupId>
             <artifactId>kockpit-features-heartbeat-service-application</artifactId>
-            <version>1.2.0-SNAPSHOT</version>
+            <version>1.2.1-SNAPSHOT</version>
         </dependency>
         <!--
         <dependency>
@@ -136,18 +136,18 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-manifest-service-backend-storageaccount</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-storageaccount</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <!-- kafka for EventHub -->
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-audit-starters-kafka</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>
@@ -162,17 +162,17 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-manifest-service-backend-storageaccount</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-storageaccount</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-audit-starters-eventhub</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>
@@ -186,27 +186,27 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-manifest-service-backend-s3</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-s3</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-audit-notification-kinesis</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-aws-opensearch-request-signing</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-legacy</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>
@@ -224,13 +224,13 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-manifest-service-backend-filesystem</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <!-- comm -->
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-filesystem</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>

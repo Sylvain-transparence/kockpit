@@ -47,6 +47,17 @@ variable "lb_security_group_id" {
   type        = string
 }
 
+variable "cloudfront_security_group_id" {
+  description = <<-EOT
+    Security group (attached to the load balancer) that receives the CloudFront
+    origin-facing ingress rule on port 80. The managed prefix list counts as 55
+    rules against the 60-rules-per-group quota, so a dedicated group is
+    recommended. Defaults to lb_security_group_id when null.
+  EOT
+  type        = string
+  default     = null
+}
+
 # Container Configuration
 variable "image_tag" {
   description = "Docker image tag for the kockpit backend application"
@@ -176,4 +187,17 @@ locals {
     } : {},
     { for e in var.additional_environment_variables : e.name => e.value }
   )
+}
+
+variable "enable_origin_verify" {
+  description = "Turn on the X-Origin-Verify check between CloudFront and the backend ALB. Requires origin_verify_header_value."
+  type        = bool
+  default     = false
+}
+
+variable "origin_verify_header_value" {
+  description = "Secret the port 80 listener requires in the X-Origin-Verify header (sent by the kockpit-console CloudFront origin). Used when enable_origin_verify = true. Letters and digits only: ALB header conditions treat * and ? as wildcards."
+  type        = string
+  default     = null
+  sensitive   = true
 }

@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>org.kockpit</groupId>
-        <artifactId>kockpit-features-audit</artifactId><version>1.2.0-SNAPSHOT</version>
+        <artifactId>kockpit-features-audit</artifactId><version>1.2.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>kockpit-features-audit-module-web</artifactId>
@@ -17,7 +17,7 @@
     <dependency>
       <groupId>org.kockpit</groupId>
       <artifactId>kockpit-audit-api-impl</artifactId>
-      <version>1.2.0-SNAPSHOT</version>
+      <version>1.2.1-SNAPSHOT</version>
     </dependency>
       <dependency>
           <groupId>io.opentelemetry</groupId>

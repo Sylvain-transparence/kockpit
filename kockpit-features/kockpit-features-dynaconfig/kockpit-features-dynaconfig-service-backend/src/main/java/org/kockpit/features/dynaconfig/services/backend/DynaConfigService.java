@@ -38,6 +38,11 @@ public class DynaConfigService implements OnMessageListener {
     }
 
     DynaConfigDto update(String domain, String env, String appId, DynaConfigDto dynaConfigDto) {
+        // The console sends the manifest's value (no domain/env/appId): republish() reads them from the cached dto,
+        // without them it publishes under null/null/dyna-config/<key>.
+        dynaConfigDto.setDomain(domain);
+        dynaConfigDto.setEnv(env);
+        dynaConfigDto.setAppId(appId);
         Message message = toMessage(domain, env, appId, dynaConfigDto);
         publishers.forEach(publisher -> {
             try  {

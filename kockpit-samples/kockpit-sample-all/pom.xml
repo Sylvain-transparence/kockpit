@@ -4,7 +4,7 @@
     <parent>
         <groupId>org.kockpit</groupId>
         <artifactId>kockpit-samples</artifactId>
-        <version>1.2.0-SNAPSHOT</version>
+        <version>1.2.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>kockpit-sample-all</artifactId>
@@ -50,12 +50,12 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-storageaccount</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-audit-starters-kafka</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>
@@ -66,12 +66,12 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-storageaccount</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-audit-starters-eventhub</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>
@@ -81,12 +81,12 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-filesystem</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-audit-starters-kafka</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>
@@ -96,17 +96,17 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-s3</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-audit-starters-kinesis</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-legacy</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>
@@ -118,12 +118,12 @@
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-core-communication-http</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
                 <dependency>
                     <groupId>org.kockpit</groupId>
                     <artifactId>kockpit-features-audit-starters-http</artifactId>
-                    <version>1.2.0-SNAPSHOT</version>
+                    <version>1.2.1-SNAPSHOT</version>
                 </dependency>
             </dependencies>
         </profile>
