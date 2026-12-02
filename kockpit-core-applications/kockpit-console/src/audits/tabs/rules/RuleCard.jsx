@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { GitBranch, HelpCircle, X, XCircle, Zap } from 'lucide-react';
 import { FailedIcon, StatusBadge } from './RulesCommon.jsx';
 import { FAILED_BORDER, hatch } from './failedStyle.js';
-import { count, isError, isWarning, ruleFailed, shortName, stepName } from './rulesModel.js';
+import { count, shortName, stepName } from './rulesModel.js';
+import { isMapError, isWarning, mapRuleFailed } from './mapStatus.js';
 
 // One rule drawn out: its steps as a horizontal chain (predicate outcomes on the arrows), then a
 // waterfall placing each step within the rule's own time span - finer than the request-wide
@@ -42,7 +43,7 @@ const HorizontalArrow = ({ outcome, failed }) => {
 const ChainNode = ({ step, index, selected, onSelect }) => {
     const ref = useRef(null);
     const isPredicate = step.actionPredicate === 'PREDICATE';
-    const failed = isError(step.error);
+    const failed = isMapError(step.error);
     const name = stepName(step);
 
     // keep the selected step visible in the (horizontally scrolling) chain
@@ -73,7 +74,7 @@ const ChainNode = ({ step, index, selected, onSelect }) => {
             <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">#{index + 1} · {step.actionPredicate || 'ACTION'}</span>
             <span className="w-full text-xs font-semibold text-gray-900 truncate">{shortName(name)}</span>
             <span className="text-[11px] font-semibold text-gray-500 tabular-nums">{step.time != null ? `${step.time} ms` : ''}</span>
-            {isWarning(step.error) && <StatusBadge error={step.error} small />}
+            {isWarning(step.error) && <StatusBadge error={step.error} small distinguishWarning />}
             {failed && (
                 <span className="w-full flex items-center justify-center gap-1 text-[11px] text-red-700 truncate">
                     <XCircle className="w-3 h-3 shrink-0" />
@@ -88,7 +89,7 @@ const WATERFALL_GRID = 'grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_4rem] gap-
 
 const WaterfallRow = ({ step, index, stepsWindow, selected, onSelect }) => {
     const ref = useRef(null);
-    const failed = isError(step.error);
+    const failed = isMapError(step.error);
     const isPredicate = step.actionPredicate === 'PREDICATE';
     const offset = stepsWindow && step.date != null ? step.date - stepsWindow.start : null;
     const left = offset != null ? (offset / stepsWindow.span) * 100 : 0;
@@ -111,7 +112,7 @@ const WaterfallRow = ({ step, index, stepsWindow, selected, onSelect }) => {
                 <span className="shrink-0 text-gray-400 tabular-nums">#{index + 1}</span>
                 {failed && <FailedIcon className="w-3.5 h-3.5" />}
                 <span className="truncate" title={stepName(step)}>{shortName(stepName(step))}</span>
-                {isWarning(step.error) && <StatusBadge error={step.error} small />}
+                {isWarning(step.error) && <StatusBadge error={step.error} small distinguishWarning />}
             </span>
             <span className="relative h-2.5 rounded-full bg-gray-100" title={offset != null ? `+${offset}ms → ${offset + (step.time || 0)}ms` : ''}>
                 {offset != null && (
@@ -152,7 +153,7 @@ const RuleCard = ({ rule, status = rule.error, tone, timeWindow, selected, onSel
     }, [reveal]);
 
     const offset = timeWindow && rule.date != null ? rule.date - timeWindow.start : null;
-    const failed = ruleFailed(rule);
+    const failed = mapRuleFailed(rule);
 
     return (
         <section ref={ref} className={`rounded-xl border-2 bg-white shadow-sm scroll-mt-20 ${failed ? FAILED_BORDER : 'border-gray-200'}`} aria-label={`Rule ${shortName(rule.name)}`}>
@@ -166,7 +167,7 @@ const RuleCard = ({ rule, status = rule.error, tone, timeWindow, selected, onSel
                     {failed ? <FailedIcon /> : <GitBranch className="w-4 h-4 shrink-0 opacity-70" />}
                     <span className="text-sm font-semibold truncate">{shortName(rule.name)}</span>
                 </button>
-                <StatusBadge error={status} small />
+                <StatusBadge error={status} small distinguishWarning />
                 <span className="text-xs opacity-80 tabular-nums">
                     {count(rule.steps.length, 'step')}
                     {rule.time != null ? ` · ${rule.time} ms` : ''}
@@ -196,7 +197,7 @@ const RuleCard = ({ rule, status = rule.error, tone, timeWindow, selected, onSel
                                         {index > 0 && (
                                             <HorizontalArrow
                                                 outcome={previous.actionPredicate === 'PREDICATE' ? previous.condition : null}
-                                                failed={isError(previous.error)}
+                                                failed={isMapError(previous.error)}
                                             />
                                         )}
                                         <ChainNode step={step} index={index} selected={selected === step.key} onSelect={onSelect} />

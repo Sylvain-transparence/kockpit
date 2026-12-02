@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight, ChevronsDown, TriangleAlert, Workflow, X } f
 import { FailedIcon, StatusBadge, TimelineBar } from './RulesCommon.jsx';
 import { FAILED_BORDER, hatch } from './failedStyle.js';
 import RuleCard from './RuleCard.jsx';
-import { count, isError, isWarning, ruleFailed, ruleWarning, shortName, stepName } from './rulesModel.js';
+import { count, shortName, stepName } from './rulesModel.js';
+import { WARNING, isMapError, isWarning, mapRuleFailed, mapRuleWarning } from './mapStatus.js';
 
 // Zoomed-out overview, to take in a large flow at a glance: one lane per execution, its rules
 // as tiles in execution order - wider and darker the longer they took; failed: red, dashed,
@@ -25,8 +26,8 @@ const HEAT = [
 ];
 const FAILED_TILE = `bg-red-100 ${FAILED_BORDER} text-red-950`;
 const WARNING_TILE = 'bg-amber-100 border-amber-400 text-amber-950';
-const displayStatus = (status, failed) => failed && !isError(status) ? 'ERROR' : status;
-const mapStatus = (rule) => ruleFailed(rule) ? 'failed' : ruleWarning(rule) ? 'WARNING' : null;
+const displayStatus = (status, failed) => failed && !isMapError(status) ? 'ERROR' : status;
+const mapStatus = (rule) => mapRuleFailed(rule) ? 'failed' : mapRuleWarning(rule) ? WARNING : null;
 
 const heatOf = (time, maxTime) => {
     if (!time || maxTime <= 0) return HEAT[0];
@@ -51,8 +52,8 @@ const FocusBar = ({ execution, rule, maxTime, onSelect }) => {
                     <span className="text-slate-300">{execution.name || 'Execution'}</span>
                     <span className="mx-1 text-slate-500">›</span>
                     <span className="font-semibold">{shortName(rule.name)}</span>
-                    {ruleFailed(rule) && <span className="ml-1.5 font-semibold text-red-300">✕ failed</span>}
-                    {mapStatus(rule) === 'WARNING' && <span className="ml-1.5 font-semibold text-amber-300">WARNING</span>}
+                    {mapRuleFailed(rule) && <span className="ml-1.5 font-semibold text-red-300">✕ failed</span>}
+                    {mapStatus(rule) === WARNING && <span className="ml-1.5 font-semibold text-amber-300">WARNING</span>}
                 </span>
                 <span className="shrink-0 text-slate-400 tabular-nums">{index + 1} / {execution.rules.length}</span>
             </div>
@@ -70,8 +71,8 @@ const FocusBar = ({ execution, rule, maxTime, onSelect }) => {
                             title={`${r.name}${r.time != null ? ` · ${r.time} ms` : ''}${mapStatus(r) ? ` · ${mapStatus(r)}` : ''}`}
                             aria-label={`${shortName(r.name)}${mapStatus(r) ? ` (${mapStatus(r)})` : ''}`}
                             aria-current={r.key === rule.key ? 'true' : undefined}
-                            style={{ flex: `${Math.max(r.time || 0, 1)} 1 0.25rem`, ...(ruleFailed(r) ? hatch(true) : {}) }}
-                            className={`min-w-[3px] rounded-[2px] focus:outline-none focus:ring-2 focus:ring-sky-300 ${ruleFailed(r) ? 'bg-red-600' : ruleWarning(r) ? 'bg-amber-400' : heatOf(r.time, maxTime)} ${r.key === rule.key
+                            style={{ flex: `${Math.max(r.time || 0, 1)} 1 0.25rem`, ...(mapRuleFailed(r) ? hatch(true) : {}) }}
+                            className={`min-w-[3px] rounded-[2px] focus:outline-none focus:ring-2 focus:ring-sky-300 ${mapRuleFailed(r) ? 'bg-red-600' : mapRuleWarning(r) ? 'bg-amber-400' : heatOf(r.time, maxTime)} ${r.key === rule.key
                                 ? 'relative z-10 outline outline-2 outline-offset-1 outline-white'
                                 : 'opacity-80 hover:opacity-100'}`}
                         />
@@ -88,7 +89,7 @@ const FocusBar = ({ execution, rule, maxTime, onSelect }) => {
 
 const StepMark = ({ step, selected, onSelect }) => {
     const isPredicate = step.actionPredicate === 'PREDICATE';
-    const failed = isError(step.error);
+    const failed = isMapError(step.error);
     const warning = isWarning(step.error);
     const color = isPredicate ? 'bg-amber-300 border-amber-500' : 'bg-purple-300 border-purple-500';
     // a failed step is an X, whatever its kind: a shape, not just a color
@@ -112,8 +113,8 @@ const StepMark = ({ step, selected, onSelect }) => {
 };
 
 const RuleTile = ({ rule, maxTime, selected, onSelect }) => {
-    const failed = ruleFailed(rule);
-    const warning = mapStatus(rule) === 'WARNING';
+    const failed = mapRuleFailed(rule);
+    const warning = mapStatus(rule) === WARNING;
     const marks = rule.steps.slice(0, MAX_STEP_MARKS);
     const hidden = rule.steps.length - marks.length;
     const isSelected = selected === rule.key;
@@ -141,7 +142,7 @@ const RuleTile = ({ rule, maxTime, selected, onSelect }) => {
                     {failed && <FailedIcon className="w-3.5 h-3.5" />}
                     <span className="text-xs font-semibold truncate">{shortName(rule.name)}</span>
                 </span>
-                {warning && <StatusBadge error="WARNING" small />}
+                {warning && <StatusBadge error={WARNING} small distinguishWarning />}
                 <span className="shrink-0 text-[10px] font-semibold tabular-nums opacity-80">{rule.time != null ? `${rule.time} ms` : ''}</span>
             </div>
             {rule.steps.length > 0 && (
@@ -170,12 +171,12 @@ const Lane = ({ execution, showHeader, maxTime, timeWindow, selected, onSelect }
                     <Workflow className="w-4 h-4 shrink-0 text-sky-300" />
                     <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Flow</span>
                     <span className="text-sm font-semibold truncate">{execution.name || 'Unnamed execution'}</span>
-                    <StatusBadge error={displayStatus(execution.error, execution.rules.some(ruleFailed))} small />
+                    <StatusBadge error={displayStatus(execution.error, execution.rules.some(mapRuleFailed))} small distinguishWarning />
                     <span className="text-xs text-slate-300 tabular-nums">
                         {count(execution.rules.length, 'rule')}{execution.time != null ? ` · ${execution.time} ms` : ''}
                     </span>
                 </button>
-                <TimelineBar node={execution} timeWindow={timeWindow} tone="bg-sky-300" className="h-2 bg-slate-600" />
+                <TimelineBar node={execution} failed={isMapError(execution.error)} timeWindow={timeWindow} tone="bg-sky-300" className="h-2 bg-slate-600" />
             </div>
         )}
         {/* items-start: a tile with many step marks doesn't stretch the others on its line */}
@@ -256,8 +257,8 @@ const MapView = ({ executions, timeWindow, nodes, selected, onSelect }) => {
                         <FocusBar execution={node.execution} rule={cardRule} maxTime={maxTime} onSelect={select} />
                         <RuleCard
                             rule={cardRule}
-                            status={displayStatus(cardRule.error, ruleFailed(cardRule))}
-                            tone={ruleFailed(cardRule) ? FAILED_TILE : ruleWarning(cardRule) ? WARNING_TILE : heatOf(cardRule.time, maxTime)}
+                            status={displayStatus(cardRule.error, mapRuleFailed(cardRule))}
+                            tone={mapRuleFailed(cardRule) ? FAILED_TILE : mapRuleWarning(cardRule) ? WARNING_TILE : heatOf(cardRule.time, maxTime)}
                             timeWindow={timeWindow}
                             selected={selected}
                             onSelect={select}

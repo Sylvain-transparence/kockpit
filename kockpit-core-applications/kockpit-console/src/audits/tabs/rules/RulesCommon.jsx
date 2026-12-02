@@ -1,7 +1,8 @@
 import React from 'react';
 import { AlertCircle, CheckCircle, XCircle, Timer, Zap, HelpCircle, TriangleAlert } from 'lucide-react';
 import CopyButton from "../../../components/CopyButton.jsx";
-import { VALID, isError, isWarning } from './rulesModel.js';
+import { VALID, isError } from './rulesModel.js';
+import { isWarning } from './mapStatus.js';
 import { hatch } from './failedStyle.js';
 
 // Building blocks shared by the Rules tab views and its details panel
@@ -19,9 +20,9 @@ const getDurationColor = (duration) => {
     return 'text-red-600 bg-red-50 border-red-200';
 };
 
-export const StatusBadge = ({ error, small }) => {
-    const failed = isError(error);
-    const warning = isWarning(error);
+export const StatusBadge = ({ error, small, distinguishWarning = false }) => {
+    const warning = distinguishWarning && isWarning(error);
+    const failed = !warning && isError(error);
     const Icon = failed ? XCircle : warning ? TriangleAlert : CheckCircle;
     return (
         <span className={`inline-flex items-center rounded-full font-bold border ${small ? 'px-2 py-0.5 text-[10px]' : 'px-3 py-1 text-xs border-2'} ${failed
@@ -104,16 +105,14 @@ export const JsonSection = ({ title, icon, value }) => {
 };
 
 // A node's place in the time window: offset from the start and duration, as a bar
-export const TimelineBar = ({ node, timeWindow, tone = 'bg-green-500', className = 'h-2 bg-gray-100' }) => {
-    const { date, time, error } = node;
+export const TimelineBar = ({ node, timeWindow, tone = 'bg-green-500', className = 'h-2 bg-gray-100', failed = isError(node.error) }) => {
+    const { date, time } = node;
     if (!timeWindow || date == null) return null;
 
     const offset = date - timeWindow.start;
     const left = (offset / timeWindow.span) * 100;
     // Keep sub-millisecond work visible as a thin marker
     const width = Math.max(((time || 0) / timeWindow.span) * 100, 0.75);
-    const failed = isError(error);
-
     return (
         <div className={`relative rounded-full ${className}`} title={`+${offset}ms → ${offset + (time || 0)}ms (${time ?? 0}ms)${failed ? ' · failed' : ''}`}>
             <div
