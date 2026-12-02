@@ -109,6 +109,11 @@ resource "aws_cloudfront_origin_access_control" "console_oac" {
 
 # Locals for conditional configuration
 locals {
+  # A separate bool, not "header value != null": the value usually comes
+  # from random_password, unknown until apply, and count / for_each need a
+  # value known at plan time (and refuse sensitive ones).
+  origin_verify_enabled = var.enable_origin_verify
+
   distribution_origins = concat(
     [
       {
@@ -185,6 +190,17 @@ resource "aws_cloudfront_distribution" "console_distribution" {
         origin_protocol_policy = "http-only"
         origin_ssl_protocols   = ["TLSv1.2"]
       }
+
+      # Shared secret the backend ALB listener checks, so only this
+      # distribution can reach the backend (the CloudFront prefix list on
+      # the ALB security group admits every CloudFront distribution).
+      dynamic "custom_header" {
+        for_each = local.origin_verify_enabled ? [1] : []
+        content {
+          name  = "X-Origin-Verify"
+          value = var.origin_verify_header_value
+        }
+      }
     }
   }
 
@@ -218,7 +234,7 @@ resource "aws_cloudfront_distribution" "console_distribution" {
       for_each = var.enable_cognito_auth ? [1] : []
       content {
         event_type   = "viewer-request"
-        lambda_arn   = aws_lambda_function.cognito_auth[0].qualified_arn
+        lambda_arn   = data.aws_lambda_function.cognito_auth[0].qualified_arn
         include_body = false
       }
     }

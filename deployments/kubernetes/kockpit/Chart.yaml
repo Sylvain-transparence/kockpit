@@ -7,9 +7,9 @@ description: >-
 type: application
 version: 0.2.0
 appVersion: "latest"
-home: https://github.com/mahieddine-ichir/kockpit
+home: https://github.com/kockpit-org/kockpit
 sources:
-  - https://github.com/mahieddine-ichir/kockpit
+  - https://github.com/kockpit-org/kockpit
 keywords:
   - audit
   - feature-flipping

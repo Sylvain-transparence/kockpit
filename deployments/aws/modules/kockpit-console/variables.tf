@@ -97,14 +97,20 @@ variable "console_ui_version" {
 variable "console_ui_download_url" {
   description = "URL to download the console UI distribution zip"
   type        = string
-  default     = "https://github.com/mahieddine-ichir/kockpit/releases/download/console-ui-dev-latest/console-ui-dist.zip"
+  default     = "https://github.com/kockpit-org/kockpit/releases/download/console-ui-dev-latest/console-ui-dist.zip"
 }
 
 # Lambda Auth Configuration
 variable "lambda_auth_zip_url" {
   description = "URL to download the pre-built lambda-auth zip (node_modules + lambda-auth.js)"
   type        = string
-  default     = "https://github.com/mahieddine-ichir/kockpit/releases/download/lambda-auth-dev-latest/lambda-auth.zip"
+  default     = "https://github.com/kockpit-org/kockpit/releases/download/lambda-auth-dev-latest/lambda-auth.zip"
+}
+
+variable "lambda_auth_redeploy_token" {
+  description = "Change this value to redeploy the Lambda@Edge auth function from lambda_auth_zip_url when the URL has not changed (e.g. a new build behind a \"latest\" release URL)"
+  type        = string
+  default     = ""
 }
 
 variable "auto_deploy" {
@@ -162,4 +168,17 @@ variable "cognito_auto_callback_update" {
   description = "Automatically update Cognito callback URLs with CloudFront domain"
   type        = bool
   default     = true
+}
+
+variable "enable_origin_verify" {
+  description = "Turn on the X-Origin-Verify check between CloudFront and the backend ALB. Requires origin_verify_header_value."
+  type        = bool
+  default     = false
+}
+
+variable "origin_verify_header_value" {
+  description = "Secret sent as the X-Origin-Verify header to the ALB backend origin. Must match the kockpit-console-backend module value. Used when enable_origin_verify = true."
+  type        = string
+  default     = null
+  sensitive   = true
 }

@@ -9,11 +9,11 @@
 	</parent>
 	<groupId>org.kockpit</groupId>
 	<artifactId>kockpit</artifactId>
-	<version>1.2.0-SNAPSHOT</version>
+	<version>1.2.1-SNAPSHOT</version>
 	<packaging>pom</packaging>
 	<name>__ Kockpit</name>
 	<description>Kockpit Engineering Platform</description>
-	<url>https://github.com/mahieddine-ichir/kockpit</url>
+	<url>https://github.com/kockpit-org/kockpit</url>
 
 	<licenses>
 		<license>
@@ -28,27 +28,47 @@
 			<id>mahieddine-ichir</id>
 			<name>Mahieddine Ichir</name>
 			<email>mahieddine.ichir@gmail.com</email>
-			<url>https://github.com/mahieddine-ichir/kockpit</url>
+			<url>https://github.com/kockpit-org/kockpit</url>
 		</developer>
 		<developer>
 			<id>cyril-joui</id>
 			<name>Cyril Joui</name>
 			<email>cyril@kisstech.fr</email>
-			<url>https://github.com/mahieddine-ichir/kockpit</url>
+			<url>https://github.com/kockpit-org/kockpit</url>
 		</developer>
 	</developers>
 
 	<scm>
-		<connection>scm:git:https://github.com/mahieddine-ichir/kockpit.git</connection>
-		<developerConnection>scm:git:ssh://git@github.com/mahieddine-ichir/kockpit.git</developerConnection>
-		<url>https://github.com/mahieddine-ichir/kockpit</url>
+		<connection>scm:git:https://github.com/kockpit-org/kockpit.git</connection>
+		<developerConnection>scm:git:ssh://git@github.com/kockpit-org/kockpit.git</developerConnection>
+		<url>https://github.com/kockpit-org/kockpit</url>
 		<tag>kockpit-1.0.1-beta</tag>
 	</scm>
 
 	<properties>
 		<java.version>21</java.version>
 		<lombok.version>1.18.42</lombok.version>
+		<!-- Overrides of Spring Boot 4.1.1's managed versions for CVE fixes; drop each one once
+		     Spring Boot manages that version or newer. -->
+		<!-- 11.0.24: CVE-2026-65182, CVE-2026-65905, CVE-2026-68525 (critical) -->
+		<tomcat.version>11.0.25</tomcat.version>
+		<!-- 2.21.5: CVE-2026-68497, CVE-2026-89407, CVE-2026-89425, CVE-2026-91776, CVE-2026-91777, CVE-2026-110879 (critical, 2.21.8) -->
+		<jackson-2-bom.version>2.21.8</jackson-2-bom.version>
+		<!-- 3.1.5: CVE-2026-89407, CVE-2026-89425, CVE-2026-91776, CVE-2026-91777, CVE-2026-110879 (critical, 3.1.8) -->
+		<jackson-bom.version>3.1.8</jackson-bom.version>
+		<!-- Pulled in by spring-kafka -> kafka-clients; 1.10.1: CVE-2026-106451 -->
+		<lz4-java.version>1.11.4</lz4-java.version>
 	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>at.yawk.lz4</groupId>
+				<artifactId>lz4-java</artifactId>
+				<version>${lz4-java.version}</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 	<modules>
         <module>kockpit-libs</module>
 		<module>kockpit-rules</module>
